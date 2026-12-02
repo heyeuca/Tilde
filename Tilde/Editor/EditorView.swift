@@ -18,7 +18,12 @@ struct EditorView: View {
 
     /// Reader mode is per-window and never persisted — a document always
     /// opens in the editor.
-    @State private var isReaderMode = false
+    // SPIKE #61: `-SpikeReader YES` opens straight into Reader, for measuring.
+    @State private var isReaderMode = UserDefaults.standard.bool(forKey: "SpikeReader")
+
+    /// Reader's translation (#61): what can be offered for the document
+    /// showing, and what is translated. Per window, never persisted.
+    @State private var translation = ReaderTranslation()
 
     /// Lets ReaderView ask the editor for its current reading position when
     /// it mounts, so the rendered view opens at the same place.
@@ -56,10 +61,12 @@ struct EditorView: View {
                     fileURL: fileURL,
                     entryFraction: { scrollBridge.readFraction() },
                     exitFraction: { scrollBridge.scrollToFraction($0) },
-                    onExit: { isReaderMode = false }
+                    onExit: { isReaderMode = false },
+                    translation: translation
                 )
             }
         }
+        .readerTranslationTask(translation)
         // On ANY Reader exit — Esc, the title-bar toggle, or ⌘⇧R — the
         // Reader's text view held first-responder status and is about to
         // unmount; hand focus back to the editor so typing resumes without
@@ -105,7 +112,27 @@ struct EditorView: View {
         // only the file name (PRODUCT.md §17).
         .publishReaderToggle($isReaderMode, enabled: isMarkdown)
         .focusedSceneValue(\.markdownFormatting, isMarkdown && !isReaderMode && !document.isLossy)
+        .focusedSceneValue(\.readerTranslation, isReaderMode && translation.isOffered ? translation : nil)
         .toolbar {
+            // Only in Reader, and only for a document in a language the
+            // reader doesn't read — like Safari's translate button (#61).
+            if isReaderMode, translation.isOffered {
+                ToolbarItem(placement: .primaryAction) {
+                    Menu {
+                        ReaderTranslationMenuItems(translation: translation)
+                    } label: {
+                        Label {
+                            Text("Translate")
+                        } icon: {
+                            Image(systemName: "translate")
+                                .foregroundStyle(translation.active != nil ? AnyShapeStyle(.tint) : AnyShapeStyle(.primary))
+                                .frame(width: 18, height: 18)
+                        }
+                    }
+                    .menuIndicator(.hidden)
+                    .help("Translate")
+                }
+            }
             // A single quiet toggle in the title bar — usable only for
             // Markdown documents, but the toolbar ITEM exists for every
             // window: without any toolbar AppKit gives the window a

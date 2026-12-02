@@ -84,6 +84,9 @@ nonisolated struct MarkdownRenderer {
         /// first `prefixLength` characters unfolded, without the body.
         var metadata: [MarkdownFrontmatter.Entry] = []
         var bodyFollows = false
+        /// The prose Reader can translate (#61), in document order. A
+        /// unit's index is the value of `translationUnitKey` on its text.
+        var units: [TranslationUnit] = []
 
         /// The editor reports its reading position as a fraction of the
         /// whole source. A position inside the frontmatter opens Reader at
@@ -119,6 +122,58 @@ nonisolated struct MarkdownRenderer {
             let bodyFraction = (offset - prefix) / (rendered - prefix)
             return max(0, min(1, (hidden + (source - hidden) * bodyFraction) / source))
         }
+    }
+
+    // MARK: - Translation units (#61)
+
+    /// One inline run of a block, as the parser hands it over.
+    typealias InlineRun = (text: String, inline: InlinePresentationIntent?, link: URL?, image: URL?)
+
+    /// A block's prose — a paragraph, heading, list item, quote, or table
+    /// cell — with what it takes to set replacement text the same way.
+    /// Code blocks, rules, raw HTML blocks, and blocks holding an image
+    /// aren't units.
+    struct TranslationUnit {
+        var runs: [InlineRun]
+        var baseFont: NSFont
+        var color: NSColor
+    }
+
+    /// True for a run that isn't prose and is never translated: inline
+    /// code, and raw HTML, which the parser passes through as text.
+    static func isVerbatim(_ run: InlineRun) -> Bool {
+        guard let inline = run.inline else { return false }
+        return !inline.isDisjoint(with: [.code, .inlineHTML, .blockHTML])
+    }
+
+    /// Marks a unit's text (not its list marker or its closing newline)
+    /// with the unit's index in `Rendering.units`.
+    static let translationUnitKey = NSAttributedString.Key("tildeTranslationUnit")
+
+    /// `runs` set the way `unit`'s own runs were: same fonts, colors, link
+    /// and code styling. Paragraph-level attributes are the caller's.
+    func inlineText(_ runs: [InlineRun], for unit: TranslationUnit) -> NSAttributedString {
+        let text = NSMutableAttributedString()
+        for run in runs {
+            text.append(inlineAttributed(run, baseFont: unit.baseFont, color: unit.color))
+        }
+        return text
+    }
+
+    /// Appends `runs` and, when they hold prose, records them as a unit.
+    private func appendInline(_ runs: [InlineRun], baseFont: NSFont, color: NSColor = .textColor,
+                              to result: NSMutableAttributedString, units: inout [TranslationUnit]?) {
+        let start = result.length
+        for run in runs {
+            result.append(inlineAttributed(run, baseFont: baseFont, color: color))
+        }
+        guard units != nil, result.length > start,
+              !runs.contains(where: { $0.image != nil }),
+              runs.contains(where: { !Self.isVerbatim($0) && $0.text.contains(where: \.isLetter) })
+        else { return }
+        result.addAttribute(Self.translationUnitKey, value: units!.count,
+                            range: NSRange(location: start, length: result.length - start))
+        units!.append(TranslationUnit(runs: runs, baseFont: baseFont, color: color))
     }
 
     /// Indentation added per list-nesting level and for blockquotes.
@@ -181,7 +236,7 @@ nonisolated struct MarkdownRenderer {
             return Rendering(text: text, hiddenLength: hiddenLength, prefixLength: prefixLength, metadata: metadata, bodyFollows: bodyFollows)
         }
         let built = build(from: parsed, metadata: metadata)
-        return Rendering(text: built.text, hiddenLength: hiddenLength, prefixLength: built.prefixLength, metadata: metadata, bodyFollows: built.bodyFollows)
+        return Rendering(text: built.text, hiddenLength: hiddenLength, prefixLength: built.prefixLength, metadata: metadata, bodyFollows: built.bodyFollows, units: built.units)
     }
 
     /// Metadata rows, at most this many before the rest fold into one
@@ -208,7 +263,10 @@ nonisolated struct MarkdownRenderer {
             let title = rows.remove(at: titleRow).element.value.replacingOccurrences(of: "\n", with: " ")
             let heading = PresentationIntent(.header(level: 1), identity: -1, parent: nil)
             var noAnchors: Set<String> = []
-            append(Block(intent: heading, runs: [(title, nil, nil, nil)], takesAnchor: false), to: header, isFirst: true, usedAnchors: &noAnchors)
+            // The header isn't translated in the spike: Reader rebuilds it
+            // from the frontmatter when a row is unfolded.
+            var noUnits: [TranslationUnit]?
+            append(Block(intent: heading, runs: [(title, nil, nil, nil)], takesAnchor: false), to: header, isFirst: true, usedAnchors: &noAnchors, units: &noUnits)
         }
         guard !rows.isEmpty else { return header }
         appendMetadataRows(rows, to: header)
@@ -357,7 +415,7 @@ nonisolated struct MarkdownRenderer {
     /// A leaf block (paragraph, heading, code block, …) with its runs.
     private struct Block {
         var intent: PresentationIntent?
-        var runs: [(text: String, inline: InlinePresentationIntent?, link: URL?, image: URL?)] = []
+        var runs: [InlineRun] = []
         /// False for the H1 made from `title:`: it isn't a heading in the
         /// Markdown, so it mustn't claim a slug a body heading's
         /// `#fragment` links expect (GitHub never sees it either).
@@ -368,7 +426,7 @@ nonisolated struct MarkdownRenderer {
         var opensListItem = false
     }
 
-    private func build(from parsed: AttributedString, metadata: [MarkdownFrontmatter.Entry]) -> (text: NSAttributedString, prefixLength: Int, bodyFollows: Bool) {
+    private func build(from parsed: AttributedString, metadata: [MarkdownFrontmatter.Entry]) -> (text: NSAttributedString, prefixLength: Int, bodyFollows: Bool, units: [TranslationUnit]) {
         // Group runs into leaf blocks by the identity of their innermost
         // presentation-intent component.
         var blocks: [Block] = []
@@ -401,6 +459,7 @@ nonisolated struct MarkdownRenderer {
         // Slugs already assigned to headings, so duplicates get "-1", "-2"…
         // suffixes the way GitHub disambiguates them.
         var usedAnchors: Set<String> = []
+        var units: [TranslationUnit]? = []
         while index < blocks.count {
             let block = blocks[index]
             if let tableID = tableIdentity(of: block.intent) {
@@ -411,7 +470,7 @@ nonisolated struct MarkdownRenderer {
                     index += 1
                 }
                 if afterTextBlock { appendBlockSpacer(to: result) }
-                appendTable(tableBlocks, to: result, isFirst: result.length == 0)
+                appendTable(tableBlocks, to: result, isFirst: result.length == 0, units: &units)
                 afterTextBlock = true
                 continue
             }
@@ -422,11 +481,11 @@ nonisolated struct MarkdownRenderer {
             // blocks even that leading space is absorbed INSIDE the second
             // block, so those adjacencies get a real spacer paragraph.
             if afterTextBlock, usesTextBlock(block) { appendBlockSpacer(to: result) }
-            append(block, to: result, isFirst: result.length == 0, extraSpacingBefore: afterTextBlock, usedAnchors: &usedAnchors)
+            append(block, to: result, isFirst: result.length == 0, extraSpacingBefore: afterTextBlock, usedAnchors: &usedAnchors, units: &units)
             afterTextBlock = usesTextBlock(block)
             index += 1
         }
-        return (result, header.length, !blocks.isEmpty)
+        return (result, header.length, !blocks.isEmpty, units ?? [])
     }
 
     /// An invisible paragraph exactly one beat tall, placed between two
@@ -463,7 +522,7 @@ nonisolated struct MarkdownRenderer {
         intent?.components.first(where: { if case .table = $0.kind { return true }; return false })?.identity
     }
 
-    private func appendTable(_ blocks: [Block], to result: NSMutableAttributedString, isFirst: Bool) {
+    private func appendTable(_ blocks: [Block], to result: NSMutableAttributedString, isFirst: Bool, units: inout [TranslationUnit]?) {
         // Column geometry from the shared table intent.
         var columns: [PresentationIntent.TableColumn] = []
         for component in blocks.first?.intent?.components ?? [] {
@@ -505,9 +564,7 @@ nonisolated struct MarkdownRenderer {
                 : EditorTheme.bodyFont(monospaced: false, size: fontSize)
 
             let cellStart = result.length
-            for run in cell.runs {
-                result.append(inlineAttributed(run, baseFont: baseFont))
-            }
+            appendInline(cell.runs, baseFont: baseFont, to: result, units: &units)
             result.append(NSAttributedString(string: "\n"))
             result.addAttribute(.paragraphStyle,
                                 value: style,
@@ -528,7 +585,7 @@ nonisolated struct MarkdownRenderer {
 
     // MARK: - Block rendering
 
-    private func append(_ block: Block, to result: NSMutableAttributedString, isFirst: Bool, extraSpacingBefore: Bool = false, usedAnchors: inout Set<String>) {
+    private func append(_ block: Block, to result: NSMutableAttributedString, isFirst: Bool, extraSpacingBefore: Bool = false, usedAnchors: inout Set<String>, units: inout [TranslationUnit]?) {
         let components = block.intent?.components ?? []
         let leafKind = components.first?.kind
 
@@ -607,9 +664,7 @@ nonisolated struct MarkdownRenderer {
         // Body runs with inline styling. A done item's text recedes so the
         // open ones stand out; its links keep their color.
         let ink = taskDone == true ? EditorTheme.quoteColor : NSColor.textColor
-        for run in runs {
-            result.append(inlineAttributed(run, baseFont: baseFont, color: ink))
-        }
+        appendInline(runs, baseFont: baseFont, color: ink, to: result, units: &units)
         result.append(NSAttributedString(string: "\n"))
 
         // Paragraph style for the whole block.
@@ -815,7 +870,7 @@ nonisolated struct MarkdownRenderer {
     // MARK: - Inline rendering
 
     private func inlineAttributed(
-        _ run: (text: String, inline: InlinePresentationIntent?, link: URL?, image: URL?),
+        _ run: InlineRun,
         baseFont: NSFont,
         color: NSColor = .textColor
     ) -> NSAttributedString {

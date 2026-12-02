@@ -31,6 +31,9 @@ struct ReaderView: NSViewRepresentable {
     var exitFraction: (CGFloat) -> Void = { _ in }
     /// Called when the user presses Esc to leave Reader.
     var onExit: () -> Void
+    /// The window's translation state (#61); Reader's coordinator hands it
+    /// the blocks to translate and swaps the results in.
+    var translation: ReaderTranslation?
 
     private var baseURL: URL? { fileURL?.deletingLastPathComponent() }
 
@@ -87,6 +90,8 @@ struct ReaderView: NSViewRepresentable {
 
         context.coordinator.textView = textView
         context.coordinator.exitFraction = exitFraction
+        context.coordinator.translation = translation
+        translation?.reader = context.coordinator
         // Render exactly once: relative paths resolve against the passed-in
         // fileURL, so nothing needs to wait for the window (a second render
         // here used to double the entry cost on large documents). The entry
@@ -121,6 +126,7 @@ struct ReaderView: NSViewRepresentable {
 
     static func dismantleNSView(_ scrollView: NSScrollView, coordinator: Coordinator) {
         NotificationCenter.default.removeObserver(coordinator)
+        coordinator.translation?.readerClosed()
         if let fraction = coordinator.exitSourceFraction() { coordinator.exitFraction(fraction) }
     }
 
@@ -289,6 +295,232 @@ struct ReaderView: NSViewRepresentable {
             installedSourceLength = (renderedText.map { $0 as NSString })?.length ?? 0
             installedHeader = (rendering.metadata, rendering.bodyFollows, rendering.prefixLength)
             installedGeneration = generation
+            // A fresh rendering shows the original.
+            unitStates = [:]
+            unitHints = [:]
+            swapCount = 0
+            swapTotal = 0
+            swapMax = 0
+            driftMax = 0
+            anchoredSwaps = 0
+            translation?.documentRendered(rendering.units)
+        }
+
+        // MARK: - Translation (#61 spike)
+
+        var translation: ReaderTranslation?
+
+        private enum UnitState { case requested, translated }
+        /// Units handed out for translation, and those showing translated.
+        private var unitStates: [Int: UnitState] = [:]
+        /// Where a handed-out unit's text was, to find it again cheaply.
+        private var unitHints: [Int: Int] = [:]
+        private var swapCount = 0
+        private var swapTotal: Double = 0
+        private var swapMax: Double = 0
+        private var anchoredSwaps = 0
+        private var driftMax: CGFloat = 0
+
+        /// The first character in view.
+        private func topCharacterIndex() -> Int? {
+            guard let textView, let layoutManager = textView.layoutManager,
+                  let container = textView.textContainer, let storage = textView.textStorage,
+                  storage.length > 0
+            else { return nil }
+            let point = NSPoint(x: 0, y: max(0, textView.visibleRect.minY - textView.textContainerInset.height))
+            let glyph = layoutManager.glyphIndex(for: point, in: container)
+            return min(storage.length - 1, layoutManager.characterIndexForGlyph(at: glyph))
+        }
+
+        /// The units with text in view right now.
+        func visibleUnitIDs() -> Set<Int> {
+            guard let textView, let layoutManager = textView.layoutManager,
+                  let container = textView.textContainer, let storage = textView.textStorage
+            else { return [] }
+            var rect = textView.visibleRect
+            rect.origin.y -= textView.textContainerInset.height
+            let glyphs = layoutManager.glyphRange(forBoundingRect: rect, in: container)
+            let characters = layoutManager.characterRange(forGlyphRange: glyphs, actualGlyphRange: nil)
+            var ids: Set<Int> = []
+            storage.enumerateAttribute(MarkdownRenderer.translationUnitKey, in: characters) { value, _, _ in
+                if let id = value as? Int { ids.insert(id) }
+            }
+            return ids
+        }
+
+        /// The next units to translate: from the top of the view downward,
+        /// then, once everything below is done, upward from the view.
+        func nextTranslationBatch(limit: Int) -> [(id: Int, unit: MarkdownRenderer.TranslationUnit)] {
+            guard let storage = textView?.textStorage, let units = installedRendering?.units else { return [] }
+            let top = topCharacterIndex() ?? 0
+            var batch: [(id: Int, unit: MarkdownRenderer.TranslationUnit)] = []
+            func collect(in range: NSRange, options: NSAttributedString.EnumerationOptions) {
+                storage.enumerateAttribute(MarkdownRenderer.translationUnitKey, in: range, options: options) { value, range, stop in
+                    guard let id = value as? Int, units.indices.contains(id), unitStates[id] == nil,
+                          !batch.contains(where: { $0.id == id })
+                    else { return }
+                    batch.append((id, units[id]))
+                    unitHints[id] = range.location
+                    if batch.count == limit { stop.pointee = true }
+                }
+            }
+            // The unit the top line cuts through starts before `top`.
+            var start = top
+            if storage.attribute(MarkdownRenderer.translationUnitKey, at: top, longestEffectiveRange: nil,
+                                 in: NSRange(location: 0, length: storage.length)) != nil {
+                var whole = NSRange()
+                _ = storage.attribute(MarkdownRenderer.translationUnitKey, at: top, longestEffectiveRange: &whole,
+                                      in: NSRange(location: 0, length: storage.length))
+                start = whole.location
+            }
+            collect(in: NSRange(location: start, length: storage.length - start), options: [])
+            if batch.isEmpty {
+                collect(in: NSRange(location: 0, length: start), options: .reverse)
+            }
+            for item in batch { unitStates[item.id] = .requested }
+            return batch
+        }
+
+        /// The whole range tagged as unit `id`, looked for at its hint first.
+        private func range(ofUnit id: Int, in storage: NSTextStorage) -> NSRange? {
+            let all = NSRange(location: 0, length: storage.length)
+            if let hint = unitHints[id], hint < storage.length {
+                var whole = NSRange()
+                if storage.attribute(MarkdownRenderer.translationUnitKey, at: hint, longestEffectiveRange: &whole, in: all) as? Int == id {
+                    return whole
+                }
+            }
+            var found: NSRange?
+            storage.enumerateAttribute(MarkdownRenderer.translationUnitKey, in: all) { value, range, stop in
+                if value as? Int == id {
+                    found = range
+                    stop.pointee = true
+                }
+            }
+            return found
+        }
+
+        /// Puts a unit's translated runs where its text is.
+        func applyTranslation(_ runs: [MarkdownRenderer.InlineRun], toUnit id: Int) {
+            guard unitStates[id] == .requested, let renderedSize,
+                  let storage = textView?.textStorage, let units = installedRendering?.units,
+                  units.indices.contains(id), let range = range(ofUnit: id, in: storage)
+            else { return }
+            unitStates[id] = .translated
+            let text = makeRenderer(fontSize: renderedSize, baseURL: renderedBaseURL).inlineText(runs, for: units[id])
+            guard text.length > 0 else { return }
+            let start = CACurrentMediaTime()
+            let anchor = scrollAnchor()
+            let delta = replace(range, with: text, in: storage)
+            for (other, hint) in unitHints where hint > range.location { unitHints[other] = hint + delta }
+            unitHints[id] = nil
+            if let anchor, NSMaxRange(range) <= anchor.index {
+                restore(ScrollAnchor(index: anchor.index + delta, offset: anchor.offset, origin: anchor.origin))
+            }
+            let cost = (CACurrentMediaTime() - start) * 1000
+            swapCount += 1
+            swapTotal += cost
+            swapMax = max(swapMax, cost)
+        }
+
+        /// Replaces a unit's text, keeping what belongs to its block: the
+        /// paragraph style, the heading anchor, and the unit tag itself.
+        /// Returns the change in length.
+        @discardableResult
+        private func replace(_ range: NSRange, with text: NSAttributedString, in storage: NSTextStorage) -> Int {
+            let replacement = NSMutableAttributedString(attributedString: text)
+            let whole = NSRange(location: 0, length: replacement.length)
+            for key in [NSAttributedString.Key.paragraphStyle, MarkdownRenderer.headingAnchorKey, MarkdownRenderer.translationUnitKey] {
+                if let value = storage.attribute(key, at: range.location, effectiveRange: nil) {
+                    replacement.addAttribute(key, value: value, range: whole)
+                }
+            }
+            storage.replaceCharacters(in: range, with: replacement)
+            return replacement.length - range.length
+        }
+
+        /// Shows every translated unit's own text again, where it stands.
+        func restoreOriginal() {
+            defer {
+                unitStates = [:]
+                unitHints = [:]
+            }
+            guard let renderedSize, let storage = textView?.textStorage,
+                  let units = installedRendering?.units
+            else { return }
+            var translated: [(id: Int, range: NSRange)] = []
+            storage.enumerateAttribute(MarkdownRenderer.translationUnitKey, in: NSRange(location: 0, length: storage.length)) { value, range, _ in
+                if let id = value as? Int, unitStates[id] == .translated, units.indices.contains(id) {
+                    translated.append((id, range))
+                }
+            }
+            guard !translated.isEmpty else { return }
+            let renderer = makeRenderer(fontSize: renderedSize, baseURL: renderedBaseURL)
+            var anchor = scrollAnchor()
+            let anchorIndex = anchor?.index ?? 0
+            storage.beginEditing()
+            // Back to front, so the ranges still ahead keep their offsets.
+            for item in translated.reversed() {
+                let delta = replace(item.range, with: renderer.inlineText(units[item.id].runs, for: units[item.id]), in: storage)
+                if NSMaxRange(item.range) <= anchorIndex { anchor?.index += delta }
+            }
+            storage.endEditing()
+            if let anchor { restore(anchor) }
+        }
+
+        /// The first character in view and how far its line sits below the
+        /// top of the view, so the page can be put back after text above
+        /// it changes height.
+        private struct ScrollAnchor {
+            var index: Int
+            var offset: CGFloat
+            var origin: CGFloat
+        }
+
+        private func scrollAnchor() -> ScrollAnchor? {
+            guard let textView, let layoutManager = textView.layoutManager,
+                  let clip = textView.enclosingScrollView?.contentView,
+                  let index = topCharacterIndex()
+            else { return nil }
+            let glyph = layoutManager.glyphIndexForCharacter(at: index)
+            let line = layoutManager.lineFragmentRect(forGlyphAt: glyph, effectiveRange: nil)
+            return ScrollAnchor(index: index, offset: line.minY - clip.bounds.origin.y, origin: clip.bounds.origin.y)
+        }
+
+        private func restore(_ anchor: ScrollAnchor) {
+            guard let textView, let layoutManager = textView.layoutManager,
+                  let scrollView = textView.enclosingScrollView,
+                  let storage = textView.textStorage, storage.length > 0
+            else { return }
+            let index = min(max(0, anchor.index), storage.length - 1)
+            layoutManager.ensureLayout(forCharacterRange: NSRange(location: index, length: 1))
+            let glyph = layoutManager.glyphIndexForCharacter(at: index)
+            let line = layoutManager.lineFragmentRect(forGlyphAt: glyph, effectiveRange: nil)
+            let clip = scrollView.contentView
+            // How far the top line would have moved had the page been left alone.
+            let uncorrected = abs((line.minY - clip.bounds.origin.y) - anchor.offset)
+            anchoredSwaps += 1
+            if uncorrected > 0.5 {
+                clip.scroll(to: NSPoint(x: clip.bounds.origin.x, y: max(0, line.minY - anchor.offset)))
+                scrollView.reflectScrolledClipView(clip)
+            }
+            driftMax = max(driftMax, abs((line.minY - clip.bounds.origin.y) - anchor.offset))
+            spikeUncorrectedMax = max(spikeUncorrectedMax, uncorrected)
+        }
+
+        private var spikeUncorrectedMax: CGFloat = 0
+
+        /// SPIKE: what the swaps cost, for the log.
+        func swapSummary() -> String {
+            String(format: "swaps %d, main thread avg %.2f ms, max %.2f ms; anchored %d, top line moved by up to %.1f pt before correction, %.1f pt after",
+                   swapCount, swapCount > 0 ? swapTotal / Double(swapCount) : 0, swapMax,
+                   anchoredSwaps, spikeUncorrectedMax, driftMax)
+        }
+
+        /// SPIKE: scroll before translating, so blocks above the view get
+        /// replaced too.
+        func spikeScroll(toFraction fraction: CGFloat) {
+            scroll(toCharacterFraction: fraction)
         }
 
         private func makeRenderer(fontSize: CGFloat, baseURL: URL?) -> MarkdownRenderer {
