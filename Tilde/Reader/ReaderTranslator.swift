@@ -160,11 +160,15 @@ final class ReaderTranslation {
             // Shows the system's download sheet when a language isn't
             // installed; throws if the reader cancels it.
             try await session.prepareTranslation()
-            Self.log.notice("prepared at \(elapsed(), format: .fixed(precision: 2), privacy: .public) s, in view \(inView.count, privacy: .public)")
+            Self.log.notice("home \(NSHomeDirectory(), privacy: .public) sandbox \(ProcessInfo.processInfo.environment["APP_SANDBOX_CONTAINER_ID"] ?? "none", privacy: .public)")
+                        Self.log.notice("prepared at \(elapsed(), format: .fixed(precision: 2), privacy: .public) s, in view \(inView.count, privacy: .public)")
 
             func applyResponse(_ response: TranslationSession.Response, id: Int, unit: MarkdownRenderer.TranslationUnit) {
                 reader.applyTranslation(Self.runs(from: response, for: unit), toUnit: id)
                 applied += 1
+                if applied % 500 == 0 {
+                    Self.log.notice("\(applied, privacy: .public) blocks at \(elapsed(), format: .fixed(precision: 2), privacy: .public) s; \(reader.swapSummary(), privacy: .public)")
+                }
                 if applied == 1 {
                     Self.log.notice("first block at \(elapsed(), format: .fixed(precision: 2), privacy: .public) s")
                 }

@@ -17,28 +17,29 @@ change first:
    11× quicker but is a separate download per language pair.
 2. **Use single calls, not `translate(batch:)`.** The batch calls return no
    attributed text, so bold, links and inline code are lost. Single calls keep
-   them and are no slower.
+   them and cost about 5% (20.6 s against 19.6 s for 50 KB with the fast
+   model).
 3. **Language detection must vote per block.** One pass over the text called
    our Chinese README Japanese.
 
-Seven checks need a person at the screen and are still open (see the end).
+Ten checks need a person at the screen and are still open (see the end).
 
 ## Results
 
 | Check | Result |
 |---|---|
-| Sandbox, no network entitlement | ✅ Works in an ad-hoc signed sandboxed build (Debug and Release) |
+| Sandbox, no network entitlement | ✅ Works in an ad-hoc signed sandboxed build (Debug and Release); the running app reports its container as home |
 | App size, dependencies | ✅ System frameworks only, weak-linked; `minos` stays 14.0 |
 | Existing tests | ✅ All 10 suites pass (RendererTests 255, LocalizationTests 384) |
 | Inline styling | ✅ on macOS 26.4+ with single calls. ❌ with batch calls or plain strings |
 | First block on screen (budget ≤ 1 s) | ⚠️ 0.5–2.8 s default model, 0.1–0.7 s fast model |
 | Everything in view (budget ≤ 3 s) | ❌ 1.3–6.6 s default model. ✅ 0.9–1.2 s fast model |
 | 50 KB whole (budget ≤ 30 s) | ❌ 303 s default model. ⚠️ 33 s fast model |
-| 500 KB whole (budget ≤ 5 min) | ❌ Not finished after 13 min with the fast model |
-| Main thread per swap (budget ≤ 8 ms) | ⚠️ avg 0.3–2.3 ms, worst 36 ms (50 KB, default model run) |
+| 500 KB whole (budget ≤ 5 min) | ✅ 242 s with the fast model, read from the top. ❌ Not finished after 13 min when started mid-document (see Speed). Default model: about 45 min at its rate, not run |
+| Main thread per swap (budget ≤ 8 ms) | ⚠️ avg 0.3–0.5 ms, worst 3–6 ms in most runs; one 50 KB run with the screen locked averaged 2.3 ms with a 36 ms worst |
 | Top line stays put (budget ≤ 1 pt) | ✅ 0.0 pt after correction; up to 481 pt without it |
 | View Original | ✅ 10–78 ms, text and attributes identical to before |
-| Memory at 500 KB (budget ≤ +100 MB) | ❌ 359 MB against 183 MB with Reader open and no translation |
+| Memory at 500 KB (budget ≤ +100 MB) | ✅ 237 MB after translating everything, against 187 MB with Reader open for 60 s and no translation |
 | Language detection | ✅ after the per-block fix; 114 ms on the main thread for a 20k-character sample |
 
 ## What the SDK says
@@ -89,15 +90,21 @@ In the sandboxed Release app (per-block single calls, view first):
 | AI plan, 30 blocks | en→ko, high | 1.0 s | 2.6 s (5) | 8.8 s |
 | 50 KB, 678 blocks | en→ko, high | 2.5–2.8 s | 6.3–6.6 s (6) | 303 s |
 | 50 KB, 678 blocks | en→ja, low | 0.7 s | 1.2 s (6) | 33 s |
-| 500 KB, 6,780 blocks | en→ja, low | 0.1–0.4 s | 0.9–1.2 s (10) | not done at 780 s |
+| 500 KB, 6,780 blocks | en→ja, low, from the top | 0.1 s | 1.0 s (9) | 242 s |
+| 500 KB, 6,780 blocks | en→ja, low, from the middle | 0.1–0.4 s | 0.9–1.2 s (10) | not done at 330 s and 780 s |
 | 500 KB, 6,780 blocks | en→ko, high | 1.1 s | 4.5 s (9) | stopped at 60 s |
 
-- The 500 KB run should have taken about 6 min at the 50 KB rate and didn't
-  finish in 13. I didn't find out why. The screen was locked during the long
-  runs, so App Nap is one suspect; per-swap cost growing with document size
-  is the other.
-- The 36 ms worst swap and the 500 KB memory figure come from those same
-  long runs and need another look with the screen awake.
+- **500 KB from the top** ran at a flat rate (500 blocks every 15–20 s) with
+  App Nap off, against 190 s for the framework alone on the command line.
+- **500 KB from the middle** didn't finish in 13 min. Two things differed
+  from the run above and I didn't separate them: the screen was locked with
+  App Nap on, and half the swaps were above the view, each one paying for
+  layout, a resize and a scroll correction. The 36 ms swap and an earlier
+  359 MB memory reading come from runs like that, and that reading also
+  included a spike-only copy of the whole text.
+- **Unit sizes differ.** The app's 678 blocks for 50 KB count list items and
+  table cells; the command-line probe's 423 are paragraphs. So 33 s in the
+  app against 20 s on the command line isn't a like-for-like comparison.
 
 ## Inline styling
 
@@ -200,7 +207,7 @@ styling for zh→en and en→ko.
 
 | Question | What the spike found |
 |---|---|
-| §30 "No AI features" | Nothing left the Mac in these runs as far as the entitlements allow: the app has no network entitlement. The default model on 26.4 is called "high fidelity" and is slow enough to be a large model. Your call. |
+| §30 "No AI features" | The app needs no network entitlement. Translation runs in a system service outside the app's sandbox, so the spike doesn't show where the text goes; on-device processing is what Apple documents, not something I measured. The default model on 26.4 is called "high fidelity". Your call. |
 | Inline styling | Settled on 26.4+. Dropped on 15–26.3. |
 | Leaving Reader | The prototype drops it, as proposed. At 200 chars/s, coming back means waiting again, which argues for keeping it while the text is unchanged. |
 | Auto-translate | Not built. |

@@ -359,7 +359,9 @@ struct ReaderView: NSViewRepresentable {
         /// then, once everything below is done, upward from the view.
         func nextTranslationBatch(limit: Int) -> [(id: Int, unit: MarkdownRenderer.TranslationUnit)] {
             guard let storage = textView?.textStorage, let units = installedRendering?.units else { return [] }
-            if unitStates.isEmpty { spikeSnapshot = NSAttributedString(attributedString: storage) }
+            if unitStates.isEmpty, UserDefaults.standard.bool(forKey: "SpikeRoundTrip") {
+                spikeSnapshot = NSAttributedString(attributedString: storage)
+            }
             let top = topCharacterIndex() ?? 0
             var batch: [(id: Int, unit: MarkdownRenderer.TranslationUnit)] = []
             func collect(in range: NSRange, options: NSAttributedString.EnumerationOptions) {
