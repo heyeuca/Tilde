@@ -840,5 +840,106 @@ do {
     expect(crashes == 0, "fuzz: 500 random/malformed inputs render without crashing")
 }
 
+// MARK: - Translation units (#61 spike)
+
+do {
+    let md = """
+    # Title here
+
+    A paragraph with **bold**, `code`, and a [link](https://example.com).
+
+    - first item
+    - [x] done item
+
+    > quoted words
+
+    | Name | Note |
+    | --- | --- |
+    | one | two words |
+
+    ```swift
+    let untouched = true
+    ```
+
+    <div align="center">raw html</div>
+
+    `only code`
+
+    ---
+    """
+    let rendering = renderer.renderDocument(md)
+    let s = rendering.text
+    let texts = rendering.units.map { $0.runs.map(\.text).joined() }
+    expect(texts == ["Title here", "A paragraph with bold, code, and a link.", "first item", "done item",
+                     "quoted words", "Name", "Note", "one", "two words"],
+           "units: headings, paragraphs, list items, quotes and table cells, in order (\(texts))")
+
+    // Each unit's tag covers exactly its text: no marker, no newline.
+    var tagged: [Int: String] = [:]
+    s.enumerateAttribute(MarkdownRenderer.translationUnitKey, in: NSRange(location: 0, length: s.length)) { value, range, _ in
+        if let id = value as? Int { tagged[id, default: ""] += (s.string as NSString).substring(with: range) }
+    }
+    expect(tagged.count == texts.count && texts.indices.allSatisfy { tagged[$0] == texts[$0] },
+           "units: the tag covers each unit's text and nothing else")
+    for needle in ["let untouched", "raw html", "only code", "•", "☐"] {
+        let at = offset(of: needle, in: s)
+        expect(at == NSNotFound || s.attribute(MarkdownRenderer.translationUnitKey, at: at, effectiveRange: nil) == nil,
+               "units: \(needle.debugDescription) is not tagged")
+    }
+
+    // Setting a unit's own runs again gives the text that was rendered.
+    let paragraph = rendering.units[1]
+    let again = renderer.inlineText(paragraph.runs, for: paragraph)
+    let at = offset(of: "A paragraph with", in: s)
+    let original = s.attributedSubstring(from: NSRange(location: at, length: again.length))
+    expect(again.string == original.string, "units: inlineText rebuilds the same characters")
+    expect(isBold(font(again, at: offset(of: "bold", in: again))) && isMono(font(again, at: offset(of: "code", in: again)))
+           && again.attribute(.link, at: offset(of: "link", in: again), effectiveRange: nil) != nil,
+           "units: inlineText keeps bold, code and link styling")
+
+    // Translated runs take the unit's font: a heading stays a heading.
+    let heading = rendering.units[0]
+    let translated = renderer.inlineText([("제목", nil, nil, nil)], for: heading)
+    expect(font(translated, at: 0)?.pointSize == EditorTheme.headingFont(level: 1, size: 14).pointSize,
+           "units: replacement text takes the heading's font")
+}
+
+do {
+    // A paragraph that is only an image, or holds one, isn't translated.
+    let rendering = renderer.renderDocument("![alt words](missing.png)\n\ntext ![alt](missing.png) more\n\nplain words\n")
+    expect(rendering.units.map { $0.runs.map(\.text).joined() } == ["plain words"], "units: blocks holding an image are left out")
+    // The frontmatter header isn't a unit; the body still is.
+    let withFrontmatter = renderer.renderDocument("---\ntitle: Hello there\nowner: me\n---\n\nBody words\n")
+    expect(withFrontmatter.units.map { $0.runs.map(\.text).joined() } == ["Body words"], "units: frontmatter header is left out")
+}
+
+// MARK: - Language detection (#61 spike)
+
+do {
+    func detect(_ md: String) -> ReaderLanguage.Detection? {
+        ReaderLanguage.detect(in: renderer.renderDocument(md).units)
+    }
+    let english = "# Notes\n\nThis document explains how the editor opens a file and why it stays small.\n\nNothing is sent to a server, and there is no account.\n"
+    let korean = "# 메모\n\n이 문서는 편집기가 파일을 여는 방법과 작게 유지되는 이유를 설명합니다.\n\n서버로 전송되는 것은 없으며 계정도 없습니다.\n"
+    let chinese = "*English · 한국어 · 日本語 · 简体中文*\n\n**一款小巧而精致的 macOS 文本编辑器。**\n\n软件的构建方式已经改变。你亲手阅读和修改代码的次数大大减少，所以仅仅为了看一眼某个文件就打开一个完整的 IDE，未免太过繁重。\n"
+    expect(detect(english)?.language.languageCode == "en", "detect: English")
+    expect(detect(korean)?.language.languageCode == "ko", "detect: Korean")
+    // One pass over the whole text called this Japanese: the recognizer
+    // settles on the opening row of language names.
+    expect(detect(chinese)?.language.languageCode == "zh", "detect: Chinese under a row of language names")
+    expect((detect(chinese)?.confidence ?? 0) >= ReaderLanguage.confidenceThreshold, "detect: Chinese is confident enough to offer")
+    let mixed = detect(english + "\n" + korean)
+    expect((mixed?.confidence ?? 1) < ReaderLanguage.confidenceThreshold, "detect: half English, half Korean is below the threshold (\(mixed?.confidence ?? -1))")
+    expect(detect("```\nlet x = 1\n```\n") == nil, "detect: code only gives no language")
+    expect(detect("Use `kubectl get pods` 로 확인합니다. 그런 다음 `kubectl logs` 로 로그를 봅니다.\n")?.language.languageCode == "ko",
+           "detect: inline code doesn't count as prose")
+
+    expect(ReaderLanguage.isRead(Locale.Language(identifier: "en"), preferred: ["en-JP", "ko-JP"]), "isRead: en when en-JP is preferred")
+    expect(!ReaderLanguage.isRead(Locale.Language(identifier: "zh-Hans"), preferred: ["en-JP", "ko-JP"]), "isRead: zh isn't")
+    let targets = ReaderLanguage.candidateTargets(for: Locale.Language(identifier: "ja"), preferred: ["en-JP", "ko-JP", "ja-JP", "en-US", "zh-Hans-JP"])
+    expect(targets.map(\.minimalIdentifier) == ["en", "ko", "zh"] && targets.last?.script == .hanSimplified,
+           "candidateTargets: one per language, the source left out (\(targets.map(\.maximalIdentifier)))")
+}
+
 print("\n\(passed) passed, \(failed) failed")
 exit(failed == 0 ? 0 : 1)

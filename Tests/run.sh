@@ -85,6 +85,7 @@ build_and_run RendererTests \
     Tilde/Reader/CodeHighlighter.swift \
     Tilde/Editor/MarkdownLink.swift \
     Tilde/Reader/MarkdownRenderer.swift \
+    Tilde/Reader/ReaderLanguage.swift \
     Tests/RendererTests/main.swift || status=1
 
 if [[ $status -eq 0 ]]; then

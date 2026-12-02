@@ -291,7 +291,8 @@ struct ReaderTranslationMenuItems: View {
 
     var body: some View {
         ForEach(translation.targets, id: \.maximalIdentifier) { target in
-            Button(String(localized: "Translate to \(ReaderTranslation.name(of: target))")) {
+            let name = ReaderTranslation.name(of: target)
+            Button(String(localized: "Translate to \(name)")) {
                 translation.translate(to: target)
             }
             .disabled(translation.active == target)
