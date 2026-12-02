@@ -207,6 +207,14 @@ final class ReaderTranslation {
         guard self.request?.serial == serial else { return }
         isWorking = false
         Self.log.notice("done \(applied, privacy: .public) blocks at \(elapsed(), format: .fixed(precision: 2), privacy: .public) s; \(reader.swapSummary(), privacy: .public)")
+
+        // SPIKE: `-SpikeRoundTrip YES` goes straight back to the original
+        // and checks the text is exactly what was rendered.
+        if UserDefaults.standard.bool(forKey: "SpikeRoundTrip") {
+            let start = Date()
+            viewOriginal()
+            Self.log.notice("view original in \(Date().timeIntervalSince(start) * 1000, format: .fixed(precision: 1), privacy: .public) ms, matches rendering: \(reader.spikeMatchesOriginal(), privacy: .public); \(reader.swapSummary(), privacy: .public)")
+        }
     }
 
     /// macOS 26.4 translates attributed text: bold, italic and links come
@@ -249,7 +257,12 @@ private struct ReaderTranslationTask: ViewModifier {
         content
             .onChange(of: translation.request) { _, request in
                 configuration = request.map {
-                    TranslationSession.Configuration(source: $0.source, target: $0.target)
+                    // SPIKE: `-SpikeLowLatency YES` asks for the smaller,
+                    // faster models (macOS 26.4 defaults to high fidelity).
+                    if #available(macOS 26.4, *), UserDefaults.standard.bool(forKey: "SpikeLowLatency") {
+                        return TranslationSession.Configuration(source: $0.source, target: $0.target, preferredStrategy: .lowLatency)
+                    }
+                    return TranslationSession.Configuration(source: $0.source, target: $0.target)
                 }
             }
             .translationTask(configuration) { session in

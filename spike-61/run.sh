@@ -15,7 +15,7 @@ if [[ -z "${SPIKE_SKIP_BUILD:-}" ]]; then
   xcodebuild -project Tilde.xcodeproj -scheme Tilde -configuration "${SPIKE_CONFIGURATION:-Debug}" \
     -destination 'platform=macOS,arch=arm64' -derivedDataPath "$DD" \
     CODE_SIGN_IDENTITY=- CODE_SIGN_STYLE=Manual DEVELOPMENT_TEAM= PROVISIONING_PROFILE_SPECIFIER= \
-    build 2>&1 | grep -E "error|warning: .*Reader(Translator|Language)|BUILD" || true
+    build 2>&1 | grep -E "error:|warning: .*Reader(Translator|Language)|BUILD" | sort -u | cut -c1-300 | tee /dev/stderr | grep -q "BUILD SUCCEEDED" || exit 1
 fi
 APP="$DD/Build/Products/${SPIKE_CONFIGURATION:-Debug}/Tilde.app"
 START="$(date '+%Y-%m-%d %H:%M:%S')"

@@ -5,6 +5,7 @@
 
 import SwiftUI
 import AppKit
+import os
 
 /// Read-only rendered Markdown for Reader mode (⌘⇧R).
 ///
@@ -298,6 +299,7 @@ struct ReaderView: NSViewRepresentable {
             // A fresh rendering shows the original.
             unitStates = [:]
             unitHints = [:]
+            unitOriginals = [:]
             swapCount = 0
             swapTotal = 0
             swapMax = 0
@@ -315,6 +317,11 @@ struct ReaderView: NSViewRepresentable {
         private var unitStates: [Int: UnitState] = [:]
         /// Where a handed-out unit's text was, to find it again cheaply.
         private var unitHints: [Int: Int] = [:]
+        /// A translated unit's own text as it stood, to put back. Kept
+        /// rather than rebuilt from its runs: the text storage picks
+        /// fallback fonts by context, so rebuilt Chinese came back in a
+        /// different typeface (measured in the spike).
+        private var unitOriginals: [Int: NSAttributedString] = [:]
         private var swapCount = 0
         private var swapTotal: Double = 0
         private var swapMax: Double = 0
@@ -352,6 +359,7 @@ struct ReaderView: NSViewRepresentable {
         /// then, once everything below is done, upward from the view.
         func nextTranslationBatch(limit: Int) -> [(id: Int, unit: MarkdownRenderer.TranslationUnit)] {
             guard let storage = textView?.textStorage, let units = installedRendering?.units else { return [] }
+            if unitStates.isEmpty { spikeSnapshot = NSAttributedString(attributedString: storage) }
             let top = topCharacterIndex() ?? 0
             var batch: [(id: Int, unit: MarkdownRenderer.TranslationUnit)] = []
             func collect(in range: NSRange, options: NSAttributedString.EnumerationOptions) {
@@ -411,6 +419,7 @@ struct ReaderView: NSViewRepresentable {
             guard text.length > 0 else { return }
             let start = CACurrentMediaTime()
             let anchor = scrollAnchor()
+            unitOriginals[id] = storage.attributedSubstring(from: range)
             let delta = replace(range, with: text, in: storage)
             for (other, hint) in unitHints where hint > range.location { unitHints[other] = hint + delta }
             unitHints[id] = nil
@@ -444,25 +453,24 @@ struct ReaderView: NSViewRepresentable {
             defer {
                 unitStates = [:]
                 unitHints = [:]
+                unitOriginals = [:]
             }
-            guard let renderedSize, let storage = textView?.textStorage,
-                  let units = installedRendering?.units
-            else { return }
+            guard let storage = textView?.textStorage else { return }
             var translated: [(id: Int, range: NSRange)] = []
             storage.enumerateAttribute(MarkdownRenderer.translationUnitKey, in: NSRange(location: 0, length: storage.length)) { value, range, _ in
-                if let id = value as? Int, unitStates[id] == .translated, units.indices.contains(id) {
+                if let id = value as? Int, unitOriginals[id] != nil {
                     translated.append((id, range))
                 }
             }
             guard !translated.isEmpty else { return }
-            let renderer = makeRenderer(fontSize: renderedSize, baseURL: renderedBaseURL)
             var anchor = scrollAnchor()
             let anchorIndex = anchor?.index ?? 0
             storage.beginEditing()
             // Back to front, so the ranges still ahead keep their offsets.
             for item in translated.reversed() {
-                let delta = replace(item.range, with: renderer.inlineText(units[item.id].runs, for: units[item.id]), in: storage)
-                if NSMaxRange(item.range) <= anchorIndex { anchor?.index += delta }
+                guard let original = unitOriginals[item.id] else { continue }
+                storage.replaceCharacters(in: item.range, with: original)
+                if NSMaxRange(item.range) <= anchorIndex { anchor?.index += original.length - item.range.length }
             }
             storage.endEditing()
             if let anchor { restore(anchor) }
@@ -501,21 +509,72 @@ struct ReaderView: NSViewRepresentable {
             let uncorrected = abs((line.minY - clip.bounds.origin.y) - anchor.offset)
             anchoredSwaps += 1
             if uncorrected > 0.5 {
-                clip.scroll(to: NSPoint(x: clip.bounds.origin.x, y: max(0, line.minY - anchor.offset)))
-                scrollView.reflectScrolledClipView(clip)
+                // The text view first takes its new height: until it has,
+                // the first scroll after text above the view was replaced
+                // is undone (measured — `scroll(to:)`, `setBoundsOrigin`
+                // and `NSView.scroll(_:)` alike).
+                let target = NSPoint(x: 0, y: max(0, line.minY - anchor.offset))
+                textView.sizeToFit()
+                textView.scroll(target)
+                if abs(clip.bounds.origin.y - target.y) > 0.5 {
+                    spikeSecondScrolls += 1
+                    textView.scroll(target)
+                }
             }
-            driftMax = max(driftMax, abs((line.minY - clip.bounds.origin.y) - anchor.offset))
+            let residual = abs((line.minY - clip.bounds.origin.y) - anchor.offset)
+            if residual > 0.5 {
+                ReaderTranslation.log.notice("anchor miss: line \(line.minY, privacy: .public) offset \(anchor.offset, privacy: .public) origin was \(anchor.origin, privacy: .public) now \(clip.bounds.origin.y, privacy: .public) doc height \(textView.frame.height, privacy: .public) clip height \(clip.bounds.height, privacy: .public)")
+            }
+            driftMax = max(driftMax, residual)
             spikeUncorrectedMax = max(spikeUncorrectedMax, uncorrected)
         }
 
         private var spikeUncorrectedMax: CGFloat = 0
+        private var spikeSecondScrolls = 0
 
         /// SPIKE: what the swaps cost, for the log.
         func swapSummary() -> String {
-            String(format: "swaps %d, main thread avg %.2f ms, max %.2f ms; anchored %d, top line moved by up to %.1f pt before correction, %.1f pt after",
+            String(format: "swaps %d, main thread avg %.2f ms, max %.2f ms; anchored %d (%d needed a second scroll), top line moved by up to %.1f pt before correction, %.1f pt after",
                    swapCount, swapCount > 0 ? swapTotal / Double(swapCount) : 0, swapMax,
-                   anchoredSwaps, spikeUncorrectedMax, driftMax)
+                   anchoredSwaps, spikeSecondScrolls, spikeUncorrectedMax, driftMax)
         }
+
+        /// SPIKE: true when the text on screen is exactly the installed
+        /// rendering again — characters and attributes.
+        func spikeMatchesOriginal() -> Bool {
+            guard let storage = textView?.textStorage, let snapshot = self.spikeSnapshot else { return false }
+            // Font fixing is lazy; settle both sides before comparing.
+            let spikeSnapshot = NSTextStorage(attributedString: snapshot)
+            spikeSnapshot.ensureAttributesAreFixed(in: NSRange(location: 0, length: spikeSnapshot.length))
+            storage.ensureAttributesAreFixed(in: NSRange(location: 0, length: storage.length))
+            if storage.isEqual(to: spikeSnapshot) { return true }
+            guard storage.string == spikeSnapshot.string else {
+                ReaderTranslation.log.notice("round trip: characters differ, \(storage.length, privacy: .public) vs \(spikeSnapshot.length, privacy: .public)")
+                return false
+            }
+            var index = 0
+            while index < storage.length {
+                var a = NSRange(), b = NSRange()
+                let mine = storage.attributes(at: index, effectiveRange: &a)
+                let theirs = spikeSnapshot.attributes(at: index, effectiveRange: &b)
+                if !(mine as NSDictionary).isEqual(to: theirs) {
+                    let keys = Set(mine.keys).union(theirs.keys).filter { key in
+                        !((mine[key] as AnyObject?)?.isEqual(theirs[key]) ?? (theirs[key] == nil))
+                    }
+                    let context = (storage.string as NSString).substring(with: NSRange(location: index, length: min(24, storage.length - index)))
+                    ReaderTranslation.log.notice("round trip: attributes differ at \(index, privacy: .public) \(context.debugDescription, privacy: .public) keys \(keys.map(\.rawValue).joined(separator: ","), privacy: .public) now \(keys.map { String(describing: mine[$0]) }.joined(separator: " | ").prefix(300), privacy: .public) was \(keys.map { String(describing: theirs[$0]) }.joined(separator: " | ").prefix(300), privacy: .public)")
+                    return false
+                }
+                index = min(NSMaxRange(a), NSMaxRange(b))
+            }
+            return true
+        }
+
+        /// SPIKE: the text as it stood before the first block was handed
+        /// out. (Not `installedRendering.text`: the text storage fixes
+        /// fonts for characters the body font lacks, so it never equals
+        /// the renderer's output for CJK text.)
+        private var spikeSnapshot: NSAttributedString?
 
         /// SPIKE: scroll before translating, so blocks above the view get
         /// replaced too.

@@ -1,11 +1,13 @@
 // Does attributed text survive each way of asking? (macOS 26.4)
-// swiftc -O attributed.swift -o /tmp/attr && /tmp/attr en ko
+// swiftc -O attributed.swift -o /tmp/attr && /tmp/attr en ko [markdown] [low]
 import Foundation
 import Translation
 
 let args = CommandLine.arguments
-let session = TranslationSession(installedSource: Locale.Language(identifier: args[1]), target: Locale.Language(identifier: args[2]))
-let markdown = args.count > 3 ? args[3] : "Run `swift build` in the **project folder**, then open [the app](https://example.com)."
+let low = args.count > 4 && args[4] == "low"
+let session = TranslationSession(installedSource: Locale.Language(identifier: args[1]), target: Locale.Language(identifier: args[2]), preferredStrategy: low ? .lowLatency : .highFidelity)
+let markdown = args.count > 3 && !args[3].isEmpty ? args[3] : "Run `swift build` in the **project folder**, then open [the app](https://example.com)."
+print("strategy:", low ? "lowLatency" : "highFidelity")
 
 func describe(_ label: String, _ response: TranslationSession.Response) {
     print(label, "→", response.targetText)
