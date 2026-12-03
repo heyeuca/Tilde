@@ -185,7 +185,8 @@ Two things TextKit made harder than expected:
 
 ## Not verified
 
-The screen locked partway through, so nothing below was checked. Screenshots
+The screen locked partway through the spike. Boxes ticked below were checked
+afterwards on 2026-12-03 without bringing the app forward; the rest are open. Screenshots
 taken before that show the translate button, in-place replacement and kept
 styling for zh→en and en→ko.
 
@@ -197,11 +198,26 @@ styling for zh→en and en→ko.
 - [ ] View → Translation and the title-bar menu by hand: translate, switch
       language, View Original (the code path ran through `-SpikeRoundTrip`)
 - [ ] **Translate “…”** in Reader's context menu on a selection
-- [ ] Arabic or Hebrew target lays out right to left in lists, quotes, tables
+- [x] Arabic or Hebrew target lays out right to left in lists, quotes, tables
+      — **checked, and it doesn't** (`shots/rtl-ar.png`, `data/rtl-sample.md`
+      en→ar, seen in a screenshot of the background window). Text inside a
+      block runs right to left, but every block stays left-aligned; list
+      bullets and numbers end up at the right end of the line instead of
+      leading it; the quote bar stays on the left; table columns keep their
+      left-to-right order and the third column is drawn on top of the second.
+      One list item also shows a fragment of an Arabic word in a code box
+      next to the real `Tests/run.sh`. Needs a writing direction per unit
+      (paragraph style, list markers, table column order) before RTL targets
+      can be offered.
 - [ ] VoiceOver reads replaced blocks in the new language
 - [ ] No visible jump while blocks above the view are replaced
-- [ ] The DMG variant (`build_direct.sh`); only the Xcode project build was run
-- [ ] Menu wording against Safari's in ko / ja / zh-Hans
+- [x] The DMG variant: `scripts/build_direct.sh CODE_SIGNING_ALLOWED=NO`
+      builds, embeds Sparkle, and links Translation and `_Translation_SwiftUI`
+      weakly (`otool -L`). Built only; that app was not launched.
+- [ ] Menu wording against Safari's in ko / ja / zh-Hans — Safari's own
+      strings weren't found in its bundle, so "Translate to %@" and "View
+      Original" are still unchecked. The system's Translation UI uses
+      번역 / 翻訳 / 翻译 for "Translate", which matches ours.
 
 ## Open questions from the issue
 
