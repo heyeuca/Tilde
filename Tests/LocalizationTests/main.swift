@@ -56,7 +56,7 @@ struct Catalog {
 
 /// SwiftUI call sites whose string-literal argument is a LocalizedStringKey,
 /// plus Foundation's explicit String(localized:).
-let localizingCalls = ["Text(", "Button(", "Toggle(", "Picker(", "Section(", "Stepper(", ".help(", "String(localized:", "Label(", "CommandMenu("]
+let localizingCalls = ["Text(", "Button(", "Toggle(", "Picker(", "Section(", "Stepper(", ".help(", "String(localized:", "Label(", "CommandMenu(", "Menu("]
 
 /// Converts a Swift interpolation to the printf-style key SwiftUI derives:
 /// `\(Int(x))` → `%lld`, any other `\(…)` → `%@`.
@@ -152,6 +152,7 @@ let uiSources = [
     "Tilde/Settings/AppSettings.swift",
     "Tilde/Document/TextDocument.swift",
     "Tilde/Reader/MarkdownRenderer.swift",
+    "Tilde/Reader/ReaderTranslator.swift",
 ]
 
 let localizable = try! Catalog(path: "Tilde/Localizable.xcstrings")
