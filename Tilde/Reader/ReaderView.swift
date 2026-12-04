@@ -347,7 +347,9 @@ struct ReaderView: NSViewRepresentable {
         /// The next units to translate: from the top of the view downward,
         /// then, once everything below is done, upward from the view.
         func nextTranslationBatch(limit: Int) -> [(id: Int, unit: MarkdownRenderer.TranslationUnit)] {
-            guard let storage = textView?.textStorage, let units = installedRendering?.units else { return [] }
+            guard let storage = textView?.textStorage, storage.length > 0,
+                  let units = installedRendering?.units
+            else { return [] }
             let top = topCharacterIndex() ?? 0
             var batch: [(id: Int, unit: MarkdownRenderer.TranslationUnit)] = []
             func collect(in range: NSRange, options: NSAttributedString.EnumerationOptions) {
@@ -437,6 +439,8 @@ struct ReaderView: NSViewRepresentable {
             return replacement.length - range.length
         }
 
+        var hasTranslatedUnits: Bool { !unitOriginals.isEmpty }
+
         /// Units handed out but never answered can be handed out again.
         func forgetUnansweredUnits() {
             unitStates = unitStates.filter { $0.value == .translated }
@@ -464,7 +468,14 @@ struct ReaderView: NSViewRepresentable {
             for item in translated.reversed() {
                 guard let original = unitOriginals[item.id] else { continue }
                 storage.replaceCharacters(in: item.range, with: original)
-                if NSMaxRange(item.range) <= anchorIndex { anchor?.index += original.length - item.range.length }
+                if NSMaxRange(item.range) <= anchorIndex {
+                    anchor?.index += original.length - item.range.length
+                } else if item.range.location < anchorIndex, original.length > 0 {
+                    // The top line cuts through this unit: keep the same
+                    // share of it above the edge.
+                    let share = Double(anchorIndex - item.range.location) / Double(item.range.length)
+                    anchor?.index = item.range.location + min(original.length - 1, Int(share * Double(original.length)))
+                }
             }
             storage.endEditing()
             if let anchor { restore(anchor) }

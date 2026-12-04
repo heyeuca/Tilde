@@ -150,6 +150,8 @@ final class ReaderTranslation {
         let serial = request.serial
         var isCurrent: Bool { !Task.isCancelled && self.request?.serial == serial }
 
+        // Carrying on after an error: blocks from the earlier go are showing.
+        let hadProgress = reader.hasTranslatedUnits
         var applied = 0
         do {
             // Shows the system's download sheet when a language isn't
@@ -186,7 +188,7 @@ final class ReaderTranslation {
         } catch {
             // Nothing translated (the download was cancelled, say): stay on
             // the original, with no banner.
-            if applied == 0, isCurrent { viewOriginal() }
+            if applied == 0, !hadProgress, isCurrent { viewOriginal() }
             // Part of it is done: leave that, and let the same language
             // be chosen again to carry on.
             else if isCurrent { isIncomplete = true }
