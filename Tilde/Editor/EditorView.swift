@@ -20,6 +20,10 @@ struct EditorView: View {
     /// opens in the editor.
     @State private var isReaderMode = false
 
+    /// Reader's translation (#61): what can be offered for the document
+    /// showing, and what is translated. Per window, never persisted.
+    @State private var translation = ReaderTranslation()
+
     /// Lets ReaderView ask the editor for its current reading position when
     /// it mounts, so the rendered view opens at the same place.
     @State private var scrollBridge = EditorScrollBridge()
@@ -56,10 +60,12 @@ struct EditorView: View {
                     fileURL: fileURL,
                     entryFraction: { scrollBridge.readFraction() },
                     exitFraction: { scrollBridge.scrollToFraction($0) },
-                    onExit: { isReaderMode = false }
+                    onExit: { isReaderMode = false },
+                    translation: translation
                 )
             }
         }
+        .readerTranslationTask(translation)
         // On ANY Reader exit — Esc, the title-bar toggle, or ⌘⇧R — the
         // Reader's text view held first-responder status and is about to
         // unmount; hand focus back to the editor so typing resumes without
@@ -105,40 +111,79 @@ struct EditorView: View {
         // only the file name (PRODUCT.md §17).
         .publishReaderToggle($isReaderMode, enabled: isMarkdown)
         .focusedSceneValue(\.markdownFormatting, isMarkdown && !isReaderMode && !document.isLossy)
-        .toolbar {
-            // A single quiet toggle in the title bar — usable only for
-            // Markdown documents, but the toolbar ITEM exists for every
-            // window: without any toolbar AppKit gives the window a
-            // shorter title bar with a permanently visible proxy icon, so
-            // .md and .txt windows looked subtly different (and Save As
-            // between the two made the title bar jump). An invisible,
-            // disabled placeholder keeps plain-text windows chrome-free
-            // while every window shares one title-bar treatment.
-            ToolbarItem(placement: .primaryAction) {
-                if isMarkdown {
-                    Button {
-                        isReaderMode.toggle()
-                    } label: {
-                        Label {
-                            Text("Reader")
-                        } icon: {
-                            Image(systemName: "book")
-                                .symbolVariant(isReaderMode ? .fill : .none)
-                                // Keep both symbol variants in the same toolbar
-                                // slot so their intrinsic bounds cannot move
-                                // the Reader control's optical center.
-                                .frame(width: 18, height: 18)
-                        }
-                    }
-                    .help(isReaderMode ? "Hide Reader (⌘⇧R)" : "Reader (⌘⇧R)")
-                } else {
-                    // A flexible space, not a control: a disabled button
-                    // (or any fixed-size view) still gets a glass item
-                    // capsule, while a spacer keeps the toolbar alive
-                    // without drawing anything.
-                    Spacer()
-                }
+        .focusedSceneValue(\.readerTranslation, isReaderMode && translation.isOffered ? translation : nil)
+        .toolbar { toolbarContent }
+    }
+
+    /// One slot width for every title-bar button, so they are the same
+    /// size whatever their glyph: the widest, `translate`, is 19.5 pt.
+    private static let toolbarSlot: CGFloat = 22
+
+    private var showsTranslate: Bool { isReaderMode && translation.isOffered }
+
+    private var translateMenu: some View {
+        Menu {
+            ReaderTranslationMenuItems(translation: translation)
+        } label: {
+            Label {
+                Text("Translate")
+            } icon: {
+                Image(systemName: "translate")
+                    .foregroundStyle(translation.active != nil ? AnyShapeStyle(.tint) : AnyShapeStyle(.primary))
+                    .frame(width: Self.toolbarSlot, height: 18)
             }
+        }
+        .menuIndicator(.hidden)
+        .help("Translate")
+    }
+
+    private var readerToggle: some View {
+        Button {
+            isReaderMode.toggle()
+        } label: {
+            Label {
+                Text("Reader")
+            } icon: {
+                Image(systemName: "book")
+                    .symbolVariant(isReaderMode ? .fill : .none)
+                    // Keep both symbol variants in the same toolbar
+                    // slot so their intrinsic bounds cannot move
+                    // the Reader control's optical center.
+                    .frame(width: Self.toolbarSlot, height: 18)
+            }
+        }
+        .help(isReaderMode ? "Hide Reader (⌘⇧R)" : "Reader (⌘⇧R)")
+    }
+
+    @ToolbarContentBuilder
+    private var toolbarContent: some ToolbarContent {
+        // A single quiet toggle in the title bar — usable only for
+        // Markdown documents, but the toolbar ITEM exists for every
+        // window: without any toolbar AppKit gives the window a
+        // shorter title bar with a permanently visible proxy icon, so
+        // .md and .txt windows looked subtly different (and Save As
+        // between the two made the title bar jump). An invisible,
+        // disabled placeholder keeps plain-text windows chrome-free
+        // while every window shares one title-bar treatment.
+        if isMarkdown {
+            // One group, not two items: a second ToolbarItem appearing
+            // made the toolbar animate both in from the right, moving the
+            // Reader toggle under the pointer. Inside a group the
+            // translate button just appears, with the system's own
+            // spacing and capsule.
+            ToolbarItemGroup(placement: .primaryAction) {
+                // Only in Reader, and only for a document in a language
+                // the reader doesn't read — like Safari's translate
+                // button (#61).
+                if showsTranslate { translateMenu }
+                readerToggle
+            }
+        } else {
+            // A flexible space, not a control: a disabled button
+            // (or any fixed-size view) still gets a glass item
+            // capsule, while a spacer keeps the toolbar alive
+            // without drawing anything.
+            ToolbarItem(placement: .primaryAction) { Spacer() }
         }
     }
 }

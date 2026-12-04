@@ -63,6 +63,9 @@ struct ViewCommands: Commands {
     /// Bound to the frontmost Markdown document's Reader state; nil (and so
     /// disabled) for plain-text documents or when no document is focused.
     @FocusedValue(\.readerMode) private var readerMode
+    /// The frontmost Reader's translation (#61); nil when there's nothing
+    /// to translate.
+    @FocusedValue(\.readerTranslation) private var readerTranslation
 
     var body: some Commands {
         CommandGroup(before: .toolbar) {
@@ -72,6 +75,20 @@ struct ViewCommands: Commands {
             }
             .keyboardShortcut("r", modifiers: [.command, .shift])
             .disabled(readerMode == nil)
+
+            // Translation needs macOS 15; below that there is no menu.
+            if #available(macOS 15.0, *) {
+                if let readerTranslation {
+                    Menu("Translation") {
+                        ReaderTranslationMenuItems(translation: readerTranslation)
+                    }
+                } else {
+                    // A plain disabled item: `.disabled` leaves a Menu
+                    // enabled, and it opened an empty submenu.
+                    Button("Translation") {}
+                        .disabled(true)
+                }
+            }
 
             Divider()
 
