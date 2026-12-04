@@ -126,7 +126,7 @@ struct ReaderView: NSViewRepresentable {
 
     static func dismantleNSView(_ scrollView: NSScrollView, coordinator: Coordinator) {
         NotificationCenter.default.removeObserver(coordinator)
-        coordinator.translation?.readerClosed()
+        coordinator.translation?.readerClosed(coordinator)
         if let fraction = coordinator.exitSourceFraction() { coordinator.exitFraction(fraction) }
     }
 
@@ -412,6 +412,12 @@ struct ReaderView: NSViewRepresentable {
             unitHints[id] = nil
             if let anchor, NSMaxRange(range) <= anchor.index {
                 restore(ScrollAnchor(index: anchor.index + delta, offset: anchor.offset))
+            } else if let anchor, range.location < anchor.index, text.length > 0 {
+                // The top line cuts through this unit: keep the same
+                // share of it above the edge.
+                let share = Double(anchor.index - range.location) / Double(range.length)
+                let index = range.location + min(text.length - 1, Int(share * Double(text.length)))
+                restore(ScrollAnchor(index: index, offset: anchor.offset))
             }
         }
 
@@ -429,6 +435,11 @@ struct ReaderView: NSViewRepresentable {
             }
             storage.replaceCharacters(in: range, with: replacement)
             return replacement.length - range.length
+        }
+
+        /// Units handed out but never answered can be handed out again.
+        func forgetUnansweredUnits() {
+            unitStates = unitStates.filter { $0.value == .translated }
         }
 
         /// Shows every translated unit's own text again, where it stands.

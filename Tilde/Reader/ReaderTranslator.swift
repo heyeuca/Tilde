@@ -31,6 +31,9 @@ final class ReaderTranslation {
     /// The language showing, or on its way.
     private(set) var active: Locale.Language?
     private(set) var isWorking = false
+    /// The last go stopped on an error with part of the document done;
+    /// choosing the same language again carries on.
+    private(set) var isIncomplete = false
     /// Drives `.translationTask`.
     private(set) var request: Request?
 
@@ -59,21 +62,26 @@ final class ReaderTranslation {
         request = nil
         active = nil
         isWorking = false
-        source = nil
-        targets = []
+        isIncomplete = false
         guard #available(macOS 15.0, *) else { return }
 
         // Off the main thread: recognizing a long document takes about
-        // 100 ms, and every Reader render gets here.
+        // 100 ms, and every Reader render gets here. The last offer stays
+        // up meanwhile, so a font-size change doesn't blink the button.
         Task {
             let detection = await Task.detached(priority: .userInitiated) {
                 ReaderLanguage.detect(in: units)
             }.value
-            guard token == detectionToken, let detection,
+            guard token == detectionToken else { return }
+            guard let detection,
                   detection.confidence >= ReaderLanguage.confidenceThreshold,
                   !ReaderLanguage.isRead(detection.language),
                   !ReaderLanguage.isRightToLeft(detection.language)
-            else { return }
+            else {
+                source = nil
+                targets = []
+                return
+            }
 
             var supported: [Locale.Language] = []
             let availability = LanguageAvailability()
@@ -87,11 +95,15 @@ final class ReaderTranslation {
         }
     }
 
-    func readerClosed() {
+    /// `closing` left the window. A Reader opened since then has already
+    /// taken over, and its offer stands.
+    func readerClosed(_ closing: ReaderView.Coordinator) {
+        guard reader == nil || reader === closing else { return }
         detectionToken += 1
         request = nil
         active = nil
         isWorking = false
+        isIncomplete = false
         source = nil
         targets = []
     }
@@ -99,9 +111,15 @@ final class ReaderTranslation {
     // MARK: - From the menus
 
     func translate(to target: Locale.Language) {
-        guard let source, active != target else { return }
-        // Switching languages starts again from the original.
-        if active != nil { reader?.restoreOriginal() }
+        guard let source, active != target || isIncomplete else { return }
+        if active == target {
+            // Carrying on after an error: what's translated stays.
+            reader?.forgetUnansweredUnits()
+        } else if active != nil {
+            // Switching languages starts again from the original.
+            reader?.restoreOriginal()
+        }
+        isIncomplete = false
         serial += 1
         active = target
         isWorking = true
@@ -113,6 +131,7 @@ final class ReaderTranslation {
         request = nil
         active = nil
         isWorking = false
+        isIncomplete = false
         reader?.restoreOriginal()
     }
 
@@ -122,7 +141,12 @@ final class ReaderTranslation {
     /// current request and cancels this when the request changes.
     @available(macOS 15.0, *)
     fileprivate func run(_ session: TranslationSession) async {
-        guard let request, let reader else { return }
+        guard let request else { return }
+        guard let reader else {
+            // Reader went away between the click and the session.
+            viewOriginal()
+            return
+        }
         let serial = request.serial
         var isCurrent: Bool { !Task.isCancelled && self.request?.serial == serial }
 
@@ -163,6 +187,9 @@ final class ReaderTranslation {
             // Nothing translated (the download was cancelled, say): stay on
             // the original, with no banner.
             if applied == 0, isCurrent { viewOriginal() }
+            // Part of it is done: leave that, and let the same language
+            // be chosen again to carry on.
+            else if isCurrent { isIncomplete = true }
         }
         guard self.request?.serial == serial else { return }
         isWorking = false
@@ -250,7 +277,7 @@ struct ReaderTranslationMenuItems: View {
             Button(String(localized: "Translate to \(name)")) {
                 translation.translate(to: target)
             }
-            .disabled(translation.active == target)
+            .disabled(translation.active == target && !translation.isIncomplete)
         }
         if translation.active != nil {
             Button("View Original") {
