@@ -207,8 +207,17 @@ private struct ReaderTranslationTask: ViewModifier {
     func body(content: Content) -> some View {
         content
             .onChange(of: translation.request) { _, request in
-                configuration = request.map {
-                    TranslationSession.Configuration(source: $0.source, target: $0.target)
+                // Back on the original: the configuration stays, and
+                // `run` stops by itself when the request is gone.
+                guard let request else { return }
+                if configuration?.source == request.source, configuration?.target == request.target {
+                    // The same languages as last time (translate, View
+                    // Original, translate again): a configuration equal
+                    // to the last one doesn't start the task again, so
+                    // the one in place is invalidated instead.
+                    configuration?.invalidate()
+                } else {
+                    configuration = TranslationSession.Configuration(source: request.source, target: request.target)
                 }
             }
             .translationTask(configuration) { session in
