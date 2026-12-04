@@ -167,6 +167,9 @@ struct EditorView: View {
                   // than a lone round one; pad it back so the Reader toggle
                   // stays where it was clicked (measured on macOS 27.2).
                   .padding(.trailing, isReaderMode && translation.isOffered ? 5 : 0)
+                  // A custom item gets no inset of its own at the leading
+                  // edge, so the translate glyph touched the capsule.
+                  .padding(.leading, isReaderMode && translation.isOffered ? 7 : 0)
                   .transaction { $0.animation = nil }
                 } else {
                     // A flexible space, not a control: a disabled button
