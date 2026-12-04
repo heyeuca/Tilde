@@ -114,25 +114,6 @@ struct EditorView: View {
         .focusedSceneValue(\.markdownFormatting, isMarkdown && !isReaderMode && !document.isLossy)
         .focusedSceneValue(\.readerTranslation, isReaderMode && translation.isOffered ? translation : nil)
         .toolbar {
-            // Only in Reader, and only for a document in a language the
-            // reader doesn't read — like Safari's translate button (#61).
-            if isReaderMode, translation.isOffered {
-                ToolbarItem(placement: .primaryAction) {
-                    Menu {
-                        ReaderTranslationMenuItems(translation: translation)
-                    } label: {
-                        Label {
-                            Text("Translate")
-                        } icon: {
-                            Image(systemName: "translate")
-                                .foregroundStyle(translation.active != nil ? AnyShapeStyle(.tint) : AnyShapeStyle(.primary))
-                                .frame(width: 18, height: 18)
-                        }
-                    }
-                    .menuIndicator(.hidden)
-                    .help("Translate")
-                }
-            }
             // A single quiet toggle in the title bar — usable only for
             // Markdown documents, but the toolbar ITEM exists for every
             // window: without any toolbar AppKit gives the window a
@@ -143,6 +124,29 @@ struct EditorView: View {
             // while every window shares one title-bar treatment.
             ToolbarItem(placement: .primaryAction) {
                 if isMarkdown {
+                  // The translate button shares the Reader toggle's toolbar
+                  // item instead of being an item of its own: inserting a
+                  // second item made the toolbar animate both in from the
+                  // right, so the Reader toggle moved under the pointer.
+                  HStack(spacing: 10) {
+                    // Only in Reader, and only for a document in a language
+                    // the reader doesn't read — like Safari's translate
+                    // button (#61).
+                    if isReaderMode, translation.isOffered {
+                        Menu {
+                            ReaderTranslationMenuItems(translation: translation)
+                        } label: {
+                            Label {
+                                Text("Translate")
+                            } icon: {
+                                Image(systemName: "translate")
+                                    .foregroundStyle(translation.active != nil ? AnyShapeStyle(.tint) : AnyShapeStyle(.primary))
+                                    .frame(width: 18, height: 18)
+                            }
+                        }
+                        .menuIndicator(.hidden)
+                        .help("Translate")
+                    }
                     Button {
                         isReaderMode.toggle()
                     } label: {
@@ -158,6 +162,12 @@ struct EditorView: View {
                         }
                     }
                     .help(isReaderMode ? "Hide Reader (⌘⇧R)" : "Reader (⌘⇧R)")
+                  }
+                  // A two-button item sits 5 pt closer to the window edge
+                  // than a lone round one; pad it back so the Reader toggle
+                  // stays where it was clicked (measured on macOS 27.2).
+                  .padding(.trailing, isReaderMode && translation.isOffered ? 5 : 0)
+                  .transaction { $0.animation = nil }
                 } else {
                     // A flexible space, not a control: a disabled button
                     // (or any fixed-size view) still gets a glass item
