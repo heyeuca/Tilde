@@ -78,12 +78,16 @@ struct ViewCommands: Commands {
 
             // Translation needs macOS 15; below that there is no menu.
             if #available(macOS 15.0, *) {
-                Menu("Translation") {
-                    if let readerTranslation {
+                if let readerTranslation {
+                    Menu("Translation") {
                         ReaderTranslationMenuItems(translation: readerTranslation)
                     }
+                } else {
+                    // A plain disabled item: `.disabled` leaves a Menu
+                    // enabled, and it opened an empty submenu.
+                    Button("Translation") {}
+                        .disabled(true)
                 }
-                .disabled(readerTranslation == nil)
             }
 
             Divider()
