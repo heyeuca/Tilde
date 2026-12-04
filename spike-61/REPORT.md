@@ -224,11 +224,11 @@ styling for zh→en and en→ko.
       next to the real `Tests/run.sh`. Needs a writing direction per unit
       (paragraph style, list markers, table column order) before RTL targets
       can be offered.
-- [ ] VoiceOver reads replaced blocks in the new language — VoiceOver was
-      started and told to read the Korean translation, but nobody listened
-      and its scripting interface is off, so what it spoke is unknown. The
-      prototype sets no language on the replaced text, so the voice depends
-      on VoiceOver's own language detection.
+- [x] VoiceOver reads replaced blocks in the new language: VoiceOver read
+      the Korean translation of `data/rtl-sample.md` aloud and the
+      maintainer, listening, reported no problem (user confirmed; one
+      document, Korean only). The prototype sets no language on the replaced
+      text, so this rests on VoiceOver's own language detection.
 - [x] No visible jump while blocks above the view are replaced: 50 KB
       en→ko from the middle, window in front. 150 frames at 8 fps over the
       first 19 s changed only where the six blocks in view were swapped;
