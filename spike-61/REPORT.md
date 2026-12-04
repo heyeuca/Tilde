@@ -224,7 +224,11 @@ styling for zh→en and en→ko.
       next to the real `Tests/run.sh`. Needs a writing direction per unit
       (paragraph style, list markers, table column order) before RTL targets
       can be offered.
-- [ ] VoiceOver reads replaced blocks in the new language
+- [ ] VoiceOver reads replaced blocks in the new language — VoiceOver was
+      started and told to read the Korean translation, but nobody listened
+      and its scripting interface is off, so what it spoke is unknown. The
+      prototype sets no language on the replaced text, so the voice depends
+      on VoiceOver's own language detection.
 - [x] No visible jump while blocks above the view are replaced: 50 KB
       en→ko from the middle, window in front. 150 frames at 8 fps over the
       first 19 s changed only where the six blocks in view were swapped;
@@ -233,10 +237,18 @@ styling for zh→en and en→ko.
 - [x] The DMG variant: `scripts/build_direct.sh CODE_SIGNING_ALLOWED=NO`
       builds, embeds Sparkle, and links Translation and `_Translation_SwiftUI`
       weakly (`otool -L`). Built only; that app was not launched.
-- [ ] Menu wording against Safari's in ko / ja / zh-Hans — Safari's own
-      strings weren't found in its bundle, so "Translate to %@" and "View
-      Original" are still unchecked. The system's Translation UI uses
-      번역 / 翻訳 / 翻译 for "Translate", which matches ours.
+- [x] Menu wording against Safari's in ko / ja / zh-Hans (Safari's strings
+      are in `SafariShared.framework`). Two differ:
+
+      | String | Ours | Safari |
+      |---|---|---|
+      | View Original (ko) | 원문 보기 | 원본 보기 |
+      | Translate to %@ (zh-Hans) | 翻译为%@ | 翻译成%@ |
+
+      Safari's zh-Hans "View Original" is 显示原始网页 ("show the original
+      webpage"), which doesn't fit a document, so ours stays 显示原文. The
+      rest match: Translate to %@ (ko, ja), View Original (ja), Preferred
+      Languages…, Translation.
 
 ## Open questions from the issue
 
