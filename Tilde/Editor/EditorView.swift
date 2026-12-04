@@ -116,6 +116,10 @@ struct EditorView: View {
         .toolbar { toolbarContent }
     }
 
+    /// One slot width for every title-bar button, so they are the same
+    /// size whatever their glyph: the widest, `translate`, is 19.5 pt.
+    private static let toolbarSlot: CGFloat = 22
+
     private var showsTranslate: Bool { isReaderMode && translation.isOffered }
 
     private var translateMenu: some View {
@@ -127,10 +131,7 @@ struct EditorView: View {
             } icon: {
                 Image(systemName: "translate")
                     .foregroundStyle(translation.active != nil ? AnyShapeStyle(.tint) : AnyShapeStyle(.primary))
-                    // The glyph is 20 pt wide; in the Reader toggle's
-                    // 18 pt slot it overhung and sat closer to the
-                    // capsule's edge than the book does on its side.
-                    .frame(width: 24, height: 18)
+                    .frame(width: Self.toolbarSlot, height: 18)
             }
         }
         .menuIndicator(.hidden)
@@ -149,7 +150,7 @@ struct EditorView: View {
                     // Keep both symbol variants in the same toolbar
                     // slot so their intrinsic bounds cannot move
                     // the Reader control's optical center.
-                    .frame(width: 18, height: 18)
+                    .frame(width: Self.toolbarSlot, height: 18)
             }
         }
         .help(isReaderMode ? "Hide Reader (⌘⇧R)" : "Reader (⌘⇧R)")
