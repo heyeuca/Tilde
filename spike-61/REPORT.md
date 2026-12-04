@@ -186,18 +186,33 @@ Two things TextKit made harder than expected:
 ## Not verified
 
 The screen locked partway through the spike. Boxes ticked below were checked
-afterwards on 2026-12-03 without bringing the app forward; the rest are open. Screenshots
+afterwards on 2026-12-03 and 12-04 (the menu checks with the app in front,
+scripted through System Events); the rest are open. Screenshots
 taken before that show the translate button, in-place replacement and kept
 styling for zh→en and en→ko.
 
 - [ ] macOS 14: the button and menu are absent and Reader is unchanged
       (compile-time evidence only: weak linking, `#available`)
 - [ ] macOS 15–26.3: the plain-string path, and which model it uses
-- [ ] The download prompt from a document window, and cancelling it
-      (run with `-SpikeLowLatency YES` to a language that isn't installed)
-- [ ] View → Translation and the title-bar menu by hand: translate, switch
-      language, View Original (the code path ran through `-SpikeRoundTrip`)
-- [ ] **Translate “…”** in Reader's context menu on a selection
+- [ ] The download prompt from a document window, and cancelling it —
+      **couldn't be triggered here**: every target from English reports
+      `installed` on this Mac. `-SpikeLowLatency YES` to Korean also ran with
+      no prompt, at the default model's speed (17 blocks in 3.1 s), so
+      `preferredStrategy: .lowLatency` looks like it falls back quietly when
+      that model is missing. Needs a Mac with a language removed.
+- [x] View → Translation and the title-bar menu, driven through
+      accessibility with the app in front (`shots/menu-ko.png`,
+      `menu-ja.png`, `menu-original.png`): Translate to Korean, switch to
+      Japanese, View Original all work from the View menu, and the title-bar
+      button's menu translates too. The current language's item is disabled,
+      View Original is enabled only while translated, and the button is
+      tinted only while translated. While Tilde isn't the front app the
+      View → Translation submenu is empty (the focused scene value is nil).
+- [x] **Translate “…”** in Reader's context menu on a selection: present
+      (`Look Up “run.sh”`, `Translate “run.sh”`) after double-clicking a
+      word. The item was not clicked. The same menu also carries the
+      system's **Summarize** and **Show Writing Tools**; not checked whether
+      `main` shows them too, but it bears on §30.
 - [x] Arabic or Hebrew target lays out right to left in lists, quotes, tables
       — **checked, and it doesn't** (`shots/rtl-ar.png`, `data/rtl-sample.md`
       en→ar, seen in a screenshot of the background window). Text inside a
@@ -210,7 +225,11 @@ styling for zh→en and en→ko.
       (paragraph style, list markers, table column order) before RTL targets
       can be offered.
 - [ ] VoiceOver reads replaced blocks in the new language
-- [ ] No visible jump while blocks above the view are replaced
+- [x] No visible jump while blocks above the view are replaced: 50 KB
+      en→ko from the middle, window in front. 150 frames at 8 fps over the
+      first 19 s changed only where the six blocks in view were swapped;
+      400 more over the next 50 s were byte-identical while blocks outside
+      the view kept being replaced (scroller went 0.50 → 0.74).
 - [x] The DMG variant: `scripts/build_direct.sh CODE_SIGNING_ALLOWED=NO`
       builds, embeds Sparkle, and links Translation and `_Translation_SwiftUI`
       weakly (`otool -L`). Built only; that app was not launched.
