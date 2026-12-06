@@ -18,6 +18,8 @@ Tilde runs inside the macOS App Sandbox and reads and writes only the files you 
 
 So that untitled documents come back after you quit, macOS keeps their text in Tilde's sandbox container on your Mac until you save the document or close its window. Closing the window without saving discards that copy.
 
+If you choose to translate a document in Reader, Tilde hands the text on screen to macOS's built-in Translation feature. Apple describes that feature as working on your Mac, with language models that macOS downloads. Tilde sends the text nowhere else, and translation never runs unless you choose it.
+
 ## Checking for updates
 
 The version downloaded from GitHub or installed with Homebrew has **Tilde → Check for Updates…**. Only when you choose it, Tilde downloads a small update feed from GitHub, and, if you choose to install an update, the new version from the same place. Like any web request, this shows GitHub your IP address and the app's version; it sends nothing about you or your documents. Tilde never checks on its own. The update mechanism is the open-source [Sparkle](https://sparkle-project.org) framework, which collects no data.

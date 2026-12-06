@@ -34,7 +34,9 @@ logic → fully testable with the CLI runner on the no-Xcode machine.
 Tilde/Reader/
 ├── ReaderView.swift         NSViewRepresentable (read-only NSTextView)
 ├── MarkdownRenderer.swift   String → NSAttributedString
-└── CodeHighlighter.swift    Generic lexer for fenced code blocks
+├── CodeHighlighter.swift    Generic lexer for fenced code blocks
+├── ReaderLanguage.swift     Which language a rendering is in (#61)
+└── ReaderTranslator.swift   Translation state and the system session (#61)
 ```
 
 Plus: `EditorView` gains the mode state, `TildeApp` the menu command.
@@ -133,7 +135,7 @@ that's a product decision (quiet app vs permission prompt), not v1.
   (`EditorScrollBridge.readFraction`) and Reader scrolls there after
   render. It's the approximate fractional mapping ROADMAP sketched, not
   live sync: positions are exchanged only at mode entry, and continuous
-  editor↔Reader sync stays deferred (§7).
+  editor↔Reader sync stays deferred (§8).
 
 ## 5. Failure policy
 
@@ -162,7 +164,47 @@ entry, and focus restore on every Reader exit (2026-08 app review). Remaining
 before shipping: real-sandbox image behavior and the whole feature under
 a full Xcode build (docs/VERIFY.md).
 
-## 7. Explicitly not in v1
+## 7. Translation (#61)
+
+Reader translates the rendered text in place with Apple's Translation
+framework (PRODUCT.md §8). `ReaderTranslator.swift` is the only file that
+imports it, and it is weak-linked: the app still deploys to macOS 14, where
+there is no button and no menu.
+
+- **Units.** The renderer tags each block of prose (paragraph, heading,
+  list item, quote, table cell) with `translationUnitKey` and returns the
+  blocks' inline runs in `Rendering.units`. Code blocks, rules, raw HTML and
+  the frontmatter header aren't units.
+- **Offer.** `ReaderLanguage.detect` recognizes each block on its own and
+  lets it vote with its size; one pass over the whole text read a Chinese
+  README as Japanese. Below 0.6 confidence, or when the language is one the
+  reader prefers, nothing is offered. Detection runs off the main thread.
+- **Order.** Blocks are handed out four at a time from the top of the view
+  downward, then upward. The system translates about 200 characters a
+  second on the default model and one request at a time system-wide, so
+  batching and parallel sessions don't help; following the view does.
+- **Styling.** On macOS 26.4+ each block goes as an `AttributedString` in
+  its own call, with inline code and raw HTML marked `skipsTranslation`.
+  `translate(batch:)` returns no attributes, and single calls cost about 5%
+  more. On macOS 15–26.3 a block goes as a plain string and loses its
+  inline styling; inline code is translated along with the sentence.
+- **Swapping.** A unit's text is replaced in the text storage, keeping the
+  paragraph style, heading anchor and unit tag. The scroll position is
+  anchored to the first character in view, which takes a `sizeToFit()` and
+  sometimes a second scroll. The original attributed text of each unit is
+  kept and put back by View Original; rebuilding it picked different
+  fallback fonts.
+- **Same language twice.** A `TranslationSession.Configuration` equal to
+  the last one doesn't restart `.translationTask`, so the configuration is
+  kept across View Original and invalidated instead.
+- **Not done.** Right-to-left languages (blocks have no writing direction),
+  frontmatter values, image alt text, a progress indicator, keeping the
+  translation across a font-size change or an edit.
+
+The measurements are on the `spike/translate-61` branch, in
+`spike-61/REPORT.md`.
+
+## 8. Explicitly not in v1
 
 - CONTINUOUS scroll sync between editor and Reader (entry position IS
   restored via fractional offset — see §4; live two-way sync is v2)
