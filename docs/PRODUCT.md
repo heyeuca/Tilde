@@ -306,6 +306,18 @@ If there is a demonstrated need later, a **Reader mode** could be added with a s
 ⌘⇧R
 ```
 
+### Translation in Reader
+
+Reader can translate a document written in a language the reader doesn't read (#61), the way Safari translates a page.
+
+- Offered only in Reader, and only when the document's language isn't one of the Mac's preferred languages. The targets are the preferred languages.
+- A translate button appears in the title bar beside the Reader toggle, with the same commands under View → Translation: Translate to …, View Original, Preferred Languages….
+- The rendered text is replaced in place, block by block, starting with what is in view. The file is never changed, and leaving Reader or editing shows the original again.
+- It uses macOS's own Translation framework. It needs macOS 15; on macOS 26.4 and later emphasis and links are kept and inline code is left alone.
+- Right-to-left languages are not offered until Reader can lay a block out right to left.
+
+Nothing is translated automatically: it is a command the reader chooses.
+
 ---
 
 ## 9. Window Model
@@ -813,7 +825,9 @@ No sign-in.
 
 No cloud storage.
 
-No AI features.
+No AI features: no completion, chat, rewrite, or agents (§31).
+
+Translation in Reader (§8) is the one place a document's text is handed to a language model. It goes to macOS's own Translation framework, which Apple documents as working on the Mac with language models that macOS downloads, and to nothing else: Tilde has no network entitlement and adds no service of its own. Tilde has not measured what that system service does; the statement rests on Apple's documentation.
 
 If telemetry is ever added, limit it to app usage statistics and never collect file contents.
 
@@ -867,6 +881,8 @@ Tilde does not include the following features.
 - AI chat
 - AI rewrite
 - AI agent
+
+Reader's translation (§8) is not one of these: it is the system's translator, run on request, and it never writes to the document.
 
 Do not add features that turn Tilde back into a full IDE.
 

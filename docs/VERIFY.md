@@ -165,6 +165,26 @@ a release build.
       security-scoped folder grant (product call) if this matters.
 - [ ] Large document (~1 MB+) Reader does not freeze the UI (async render)
 
+### Translation in Reader (#61)
+
+Checked on macOS 27.2 only (2026-12): the button and menu, switching
+language, View Original, translating again, no jump while blocks off screen
+are replaced, VoiceOver reading the Korean result. Still to do:
+
+- [ ] **macOS 14**: no translate button, no View → Translation item, Reader
+      otherwise unchanged (never run; the framework is weak-linked)
+- [ ] **macOS 15–26.3**: a document translates as plain text per block;
+      note what happens to inline code (never run)
+- [ ] **Download prompt**: with a target language removed in System Settings
+      → General → Language & Region → Translation Languages, choosing it
+      shows the system's download sheet; cancelling leaves the original
+- [ ] A document in a preferred language shows no translate button, and
+      View → Translation is disabled
+- [ ] A document in Arabic or Hebrew shows no translate button
+- [ ] Translate, View Original, translate into the same language again
+- [ ] Switching language quickly, twice in a row, ends in the last one
+      chosen
+
 ## In-app updates (DMG build only, #27)
 
 Needs two signed, notarized DMG builds with different `CURRENT_PROJECT_VERSION`
