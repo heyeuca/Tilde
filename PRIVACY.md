@@ -18,7 +18,7 @@ Tilde runs inside the macOS App Sandbox and reads and writes only the files you 
 
 So that untitled documents come back after you quit, macOS keeps their text in Tilde's sandbox container on your Mac until you save the document or close its window. Closing the window without saving discards that copy.
 
-If you choose to translate a document in Reader, Tilde hands the text on screen to macOS's built-in Translation feature. Apple describes that feature as working on your Mac, with language models that macOS downloads. Tilde sends the text nowhere else, and translation never runs unless you choose it.
+If you choose to translate a document in Reader, Tilde hands the document's prose, including the parts not on screen, to macOS's built-in Translation feature. Apple describes that feature as working on your Mac, with language models that macOS downloads. Tilde sends the text nowhere else, and translation never runs unless you choose it.
 
 ## Checking for updates
 
