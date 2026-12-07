@@ -49,6 +49,7 @@ It is **not** an IDE, a project workspace, a note database, or a Markdown author
 - Opens most UTF-based plain-text files (`.json`, `.yaml`, `.toml`, `.xml`, `.csv`, `.log`, `.env`, and more) as plain text, including files with no extension or an unfamiliar one, like `Dockerfile` or SSH keys (`id_ed25519`, `id_ed25519.pub`)
 - Lightweight Markdown styling that keeps syntax visible while improving readability
 - Reader mode (`⌘⇧R`) — a fully rendered, read-only view of a Markdown document, with tables, highlighted code blocks, task-list checkboxes (copied as `☐` / `☑︎` in plain text), and YAML frontmatter as a quiet header (`title:` on top, the other keys as rows); `#fragment` links jump within the document and web links open in your browser. Links and images pointing at neighboring local files work when macOS grants file access — the App Sandbox can block files that live next to the document (a blocked image shows its alt text; a blocked link does nothing). Toggle it from the title bar, just like Safari's Reader
+- Translate a document in Reader, like Safari (macOS 15 or later)
 - Quiet syntax highlighting for config files: keys tinted in `.json`, `.yaml`, and `.toml`, everything else left alone
 - Standard editing: undo/redo, cut/copy/paste, drag-and-drop, spell check, Find & Replace
 - Tab follows the file's indentation: spaces at the file's own width, or a tab (YAML always gets spaces); with lines selected, `Tab` and `⇧Tab` indent and outdent them
@@ -59,6 +60,7 @@ It is **not** an IDE, a project workspace, a note database, or a Markdown author
 - Fast launch and near-zero idle resource usage
 - Full macOS integration: Open With, file associations, Recent Documents, Autosave, Versions, Full Screen, window tabs
 - Untitled windows and their text come back after you quit; blank ones don't
+- Optional global shortcut that opens a blank document from any app
 - In-app updates for the GitHub and Homebrew version: **Tilde → Check for Updates…** checks only when you ask (the App Store version is updated by the App Store)
 
 ### Markdown, done lightly
