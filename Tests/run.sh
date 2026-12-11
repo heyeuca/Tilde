@@ -36,6 +36,7 @@ build_and_run DocumentTests \
     Tilde/Document/IndentStyle.swift \
     Tilde/Document/TextDocument.swift \
     Tilde/Document/NSDocument+Copies.swift \
+    Tilde/Document/NSDocument+ExternalReload.swift \
     Tests/DocumentTests/main.swift || status=1
 
 build_and_run LineIndexTests \

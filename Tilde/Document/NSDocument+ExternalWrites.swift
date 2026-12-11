@@ -38,6 +38,9 @@ extension NSDocument {
     /// queue, where it would have run.
     @objc private nonisolated dynamic func tilde_presentedItemDidChange() {
         Task { @MainActor in
+            // AppKit reverts only after a coordinated write; plain writes
+            // are reloaded here (NSDocument+ExternalReload.swift).
+            self.scheduleExternalChangeReload()
             guard !self.isDocumentEdited else { return }
             self.presentedItemOperationQueue.addOperation {
                 // Exchanged: this calls AppKit's original implementation.

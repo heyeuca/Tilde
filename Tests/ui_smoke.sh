@@ -10,6 +10,7 @@
 #   4. CRLF paste                → normalized to LF; saved bytes stay clean
 #   5. Mixed line endings        → an edit keeps untouched lines' endings
 #   6. ⌘Q with untitled text     → no alert; relaunch brings the text back
+#   7. Another app writes the file → a clean window shows it; edits are kept
 #
 # Scenario 4 uses the clipboard: the current TEXT clipboard is saved and
 # restored, but non-text clipboard content is lost.
@@ -197,6 +198,36 @@ if IGNORE_STATE=NO launch; then
     fi
 else
     result 1 "quit keeps untitled text (no window)"
+fi
+kill_app
+
+# ── 7. Another app writes the open file (#32) ──────────────────────────────
+# Plain writes (a redirect, a temp file renamed over the original) reach a
+# clean window; Tilde's own save keeps its undo history; an edited window
+# keeps the user's text and leaves the file alone.
+printf 'one\n' > "$WORK/plan.md"
+if launch "$WORK/plan.md"; then
+    printf 'two\n' > "$WORK/plan.md"
+    sleep 1.5
+    [[ "$(editor_text)" == "two" ]]; result $? "a plain write shows up in a clean window"
+    printf 'three\n' > "$WORK/plan.tmp"; mv "$WORK/plan.tmp" "$WORK/plan.md"
+    sleep 1.5
+    [[ "$(editor_text)" == "three" ]]; result $? "a temp file renamed over it shows up"
+    type_text "X"
+    sleep 0.3
+    tell_app 'keystroke "s" using command down'
+    sleep 1.5
+    tell_app 'keystroke "z" using command down'
+    sleep 0.5
+    [[ "$(editor_text)" == "three" ]]; result $? "Tilde's own save keeps the undo history"
+    type_text "Y"
+    sleep 0.3
+    printf 'external\n' > "$WORK/plan.md"
+    sleep 1.5
+    [[ "$(editor_text)" == "Ythree" ]]; result $? "an edited window keeps the user's text"
+    [[ "$(cat "$WORK/plan.md")" == "external" ]]; result $? "an edited window doesn't overwrite the write"
+else
+    result 1 "external write checks (no window)"
 fi
 kill_app
 
