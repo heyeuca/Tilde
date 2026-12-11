@@ -131,9 +131,10 @@ sandboxed Debug build; re-check on a release build.
       burst, about once a second, and ends on the last write
 - [ ] Edit, ⌘S, then ⌘Z: the undo still works (own saves don't reload;
       regression-tested by `Tests/ui_smoke.sh`)
-- [ ] Unsaved edits, then a plain write: the window keeps the edits, the
-      file keeps the other app's text, and the next save shows "changed by
-      another application" (regression-tested by `Tests/ui_smoke.sh`)
+- [ ] Unsaved edits, then a plain write: the window keeps the edits and
+      the file keeps the other app's text (regression-tested by
+      `Tests/ui_smoke.sh`); the next save shows "changed by another
+      application" (check by hand)
 - [ ] `touch file` on a clean window: no reload, undo kept, and the next
       edit autosaves without a conflict sheet
 - [ ] Korean or Japanese input mid-composition when a write lands: the

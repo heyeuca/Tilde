@@ -146,6 +146,38 @@ do {
            "a removal inside a translated paragraph marks the translation")
 }
 
+
+// MARK: - Review fixes (CodeRabbit on #75)
+
+do {
+    let old = (1...12).map { "line \($0)" }.joined(separator: "\n")
+    let new = String(repeating: "\n", count: 11)
+    expect(ChangedLines.between(old, new)?.removedLines.count == 12, "a rewrite into blank lines marks each blank line")
+}
+do {
+    let long = String(repeating: "x", count: 200_000)
+    let old = (["head"] + Array(repeating: long, count: 10) + ["tail"]).joined(separator: "\n")
+    let new = (["head"] + (1...10).map { "short \($0)" } + ["tail"]).joined(separator: "\n")
+    let start = Date()
+    let lines = ChangedLines.between(old, new)
+    expect(lines?.changed.count == 12, "an outgoing text over the size limit marks the new one whole")
+    expect(Date().timeIntervalSince(start) < 2, "an oversized outgoing text isn't compared")
+}
+do {
+    // Reader: "plain words" → "**plain** words!": text and style change.
+    let old = [ChangedLines.Line(key: "plain words\u{0}r", text: "plain words", style: "r;")]
+    let new = [ChangedLines.Line(key: "plain words!\u{0}b r", text: "plain words!", style: "b;r;")]
+    let lines = ChangedLines.between(oldLines: old, newLines: new)
+    expect(lines?.changed == [NSRange(location: 0, length: 12)], "a line restyled and edited is marked whole")
+}
+do {
+    // Reader: a bold span moved, same text and faces.
+    let old = [ChangedLines.Line(key: "abcd\u{0}0+1b;1+1r;2+2b;", text: "abcd", style: "b;r;b;")]
+    let new = [ChangedLines.Line(key: "abcd\u{0}0+2b;2+1r;3+1b;", text: "abcd", style: "b;r;b;")]
+    let lines = ChangedLines.between(oldLines: old, newLines: new)
+    expect(lines?.changed == [NSRange(location: 0, length: 4)], "a moved bold span marks its line")
+}
+
 // MARK: - Blank lines
 
 do {

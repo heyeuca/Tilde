@@ -85,6 +85,10 @@ nonisolated struct ChangedLines: Equatable {
     struct Line: Equatable {
         var key: String
         var text: String
+        /// How the line is styled, apart from its text (Reader: the font
+        /// of each run, in order). Lines whose style changed are marked
+        /// whole, since comparing their text can't show it.
+        var style: String = ""
     }
 
     /// Texts longer than this (UTF-16) aren't compared: all of the new
@@ -121,7 +125,12 @@ nonisolated struct ChangedLines: Equatable {
         var offset = 0
         for line in lines {
             let length = (line.text as NSString).length
-            if length > 0 { result.changed.append(NSRange(location: offset, length: length)) }
+            if length > 0 {
+                result.changed.append(NSRange(location: offset, length: length))
+            } else {
+                // A blank line has no characters to fill: mark its place.
+                result.removedLines.append(offset)
+            }
             offset += length + 1
         }
         return result.isEmpty ? nil : result
@@ -132,7 +141,10 @@ nonisolated struct ChangedLines: Equatable {
         guard oldLines != newLines else { return nil }
         let newLengths = newLines.map { ($0.text as NSString).length }
         let newLength = newLengths.reduce(0, +) + max(0, newLengths.count - 1)
-        guard newLength <= maxLength else { return everything(newLines) }
+        // The old text is split into arrays for the diffs too: a huge one
+        // is as costly as a huge new one.
+        let oldLength = oldLines.reduce(0) { $0 + ($1.text as NSString).length + 1 }
+        guard newLength <= maxLength, oldLength <= maxLength + 1 else { return everything(newLines) }
 
         // Agents mostly append or touch one section: trim what's shared.
         var prefix = 0
@@ -213,6 +225,8 @@ nonisolated struct ChangedLines: Equatable {
             // became, then compare each pair character by character.
             let oldTexts = oldMiddle[hunk.old].map(\.text)
             let newTexts = newMiddle[hunk.new].map(\.text)
+            let oldStyles = oldMiddle[hunk.old].map(\.style)
+            let newStyles = newMiddle[hunk.new].map(\.style)
             var paired = ChangedLines()
             var removedBefore = false
             for step in pairLines(oldTexts, newTexts, budget: &budget) {
@@ -226,13 +240,14 @@ nonisolated struct ChangedLines: Equatable {
                     if removedBefore { paired.removedLines.append(startOfLine(newFirst + index)) }
                     removedBefore = false
                     let line = newFirst + index
-                    if let characters = characterChanges(from: oldTexts[oldIndex], to: newTexts[index], budget: &budget),
+                    if oldStyles[oldIndex] == newStyles[index],
+                       let characters = characterChanges(from: oldTexts[oldIndex], to: newTexts[index], budget: &budget),
                        !characters.isEmpty {
                         paired.changed += characters.changed.map { NSRange(location: $0.location + lineStarts[line], length: $0.length) }
                         paired.removedText += characters.removedText.map { $0 + lineStarts[line] }
                     } else {
-                        // Too different to align, or the same text keyed
-                        // apart (Reader: only the fonts changed).
+                        // Restyled, too different to align, or the same
+                        // text keyed apart (Reader: a bold span moved).
                         markLines(line ..< line + 1, in: &paired)
                     }
                 }
@@ -244,6 +259,8 @@ nonisolated struct ChangedLines: Equatable {
             // line. Comparing the group as one text may mark less; keep
             // whichever marks fewer characters.
             if hunk.old.count != hunk.new.count,
+               // Comparing text alone would miss a change of style.
+               Set(oldStyles) == Set(newStyles),
                let joined = joinedChanges(oldTexts, newTexts, at: lineStarts[newFirst], budget: &budget),
                joined.markedLength < paired.markedLength {
                 result.changed += joined.changed

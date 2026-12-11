@@ -329,8 +329,9 @@ struct ReaderView: NSViewRepresentable {
 
         /// Each rendered line, keyed so the key changes when what it shows
         /// does: its text, with each checkbox as ☐ or ☑ (the attachment
-        /// character is the same either way), plus the fonts of its runs, so
-        /// `plain` → `**plain**` or `#` → `##` counts as a change too.
+        /// character is the same either way), plus the fonts of its runs and
+        /// where they lie, so `plain` → `**plain**`, `#` → `##` or a moved
+        /// bold span counts as a change too.
         nonisolated private static func comparableLines(_ rendered: NSAttributedString) -> [ChangedLines.Line] {
             let string = rendered.string as NSString
             var lines: [ChangedLines.Line] = []
@@ -341,6 +342,7 @@ struct ReaderView: NSViewRepresentable {
                 let range = NSRange(location: start, length: end - start)
                 let text = NSMutableString(string: string.substring(with: range))
                 var fonts = ""
+                var style = ""
                 rendered.enumerateAttributes(in: range) { attributes, run, _ in
                     if let box = attributes[MarkdownRenderer.copyTextKey] as? String, run.length == 1,
                        let unit = box.utf16.first {
@@ -350,10 +352,15 @@ struct ReaderView: NSViewRepresentable {
                         )
                     }
                     if let font = attributes[.font] as? NSFont {
-                        fonts += "\(font.pointSize):\(font.fontDescriptor.symbolicTraits.rawValue);"
+                        let face = "\(font.pointSize):\(font.fontDescriptor.symbolicTraits.rawValue)"
+                        // Where each run lies is in the key, so moving a
+                        // bold span counts; the style is the faces alone,
+                        // so a text edit inside one run doesn't restyle.
+                        fonts += "\(run.location - start)+\(run.length):\(face);"
+                        if !style.hasSuffix(face + ";") { style += face + ";" }
                     }
                 }
-                lines.append(ChangedLines.Line(key: (text as String) + "\u{0}" + fonts, text: text as String))
+                lines.append(ChangedLines.Line(key: (text as String) + "\u{0}" + fonts, text: text as String, style: style))
                 guard newline.location != NSNotFound else { break }
                 start = end + 1
             }

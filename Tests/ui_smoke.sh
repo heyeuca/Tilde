@@ -56,6 +56,24 @@ launch() { # $@ = extra `open` arguments (a file to open); IGNORE_STATE=NO resto
 }
 
 editor_text() { tell_app 'get value of text area 1 of scroll area 1 of group 1 of front window'; }
+# Polls until the editor shows $1, for up to 5 s: a reload's timing varies.
+wait_editor_text() {
+    local i
+    for i in {1..25}; do
+        [[ "$(editor_text)" == "$1" ]] && return 0
+        sleep 0.2
+    done
+    return 1
+}
+# Polls until the file holds $2, for up to 5 s.
+wait_file_text() {
+    local i
+    for i in {1..25}; do
+        [[ "$(cat "$1")" == "$2" ]] && return 0
+        sleep 0.2
+    done
+    return 1
+}
 type_text() { tell_app "keystroke \"$1\""; }
 
 trap 'kill_app; rm -rf "$WORK"' EXIT
@@ -208,23 +226,25 @@ kill_app
 printf 'one\n' > "$WORK/plan.md"
 if launch "$WORK/plan.md"; then
     printf 'two\n' > "$WORK/plan.md"
-    sleep 1.5
-    [[ "$(editor_text)" == "two" ]]; result $? "a plain write shows up in a clean window"
+    wait_editor_text "two"; result $? "a plain write shows up in a clean window"
     printf 'three\n' > "$WORK/plan.tmp"; mv "$WORK/plan.tmp" "$WORK/plan.md"
-    sleep 1.5
-    [[ "$(editor_text)" == "three" ]]; result $? "a temp file renamed over it shows up"
+    wait_editor_text "three"; result $? "a temp file renamed over it shows up"
+    printf 'four\n' > "$WORK/plan.tmp"; mv "$WORK/plan.tmp" "$WORK/plan.md"
+    wait_editor_text "four"; result $? "a second rename in a row shows up too"
     type_text "X"
-    sleep 0.3
+    wait_editor_text "Xfour"
     tell_app 'keystroke "s" using command down'
+    wait_file_text "$WORK/plan.md" "Xfour"
+    # A reload from our own save would land within ~1 s; give it time to.
     sleep 1.5
     tell_app 'keystroke "z" using command down'
-    sleep 0.5
-    [[ "$(editor_text)" == "three" ]]; result $? "Tilde's own save keeps the undo history"
+    wait_editor_text "four"; result $? "Tilde's own save keeps the undo history"
     type_text "Y"
-    sleep 0.3
+    wait_editor_text "Yfour"
     printf 'external\n' > "$WORK/plan.md"
-    sleep 1.5
-    [[ "$(editor_text)" == "Ythree" ]]; result $? "an edited window keeps the user's text"
+    # Nothing should happen: wait past the reload delay before checking.
+    sleep 2
+    [[ "$(editor_text)" == "Yfour" ]]; result $? "an edited window keeps the user's text"
     [[ "$(cat "$WORK/plan.md")" == "external" ]]; result $? "an edited window doesn't overwrite the write"
 else
     result 1 "external write checks (no window)"
