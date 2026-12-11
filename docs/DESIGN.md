@@ -221,9 +221,12 @@ Three kinds of code say otherwise, each for a reason the compiler can check
   `ChangedLines.swift`, `ChangeHighlight.swift`). The editor compares the
   outgoing storage's text with the new one when `attach` swaps documents
   (so Revert To is marked too); Reader compares the old and new
-  renderings, checkboxes as ☐ / ☑ so ticking one counts. Whole lines are
-  compared after trimming the shared start and end; a rewrite of more than
-  half the lines, or a text over 1 M characters, isn't marked. The band is
+  renderings line by line, keyed by text plus each run's font (so bold or
+  a heading level counts) with checkboxes as ☐ / ☑. Whole lines are
+  compared after trimming the shared start and end, with Myers' diff
+  capped at 500 edits so a reordered file gives up in milliseconds; past
+  that, a rewrite of more than half the lines, or a text over 1 M
+  characters, isn't marked. The band is
   drawn in `drawBackground(in:)` from the visible fragments only, so the
   text, its attributes and undo are untouched; a removal is a thin line.
   It holds 1.5 s and fades over 1.5 s (Reduce Motion: 3 s, no fade), and

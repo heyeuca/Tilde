@@ -40,8 +40,13 @@ final class ChangeHighlight {
         shownAt = Date()
         view?.needsDisplay = true
         // .common keeps the fade going while the user scrolls.
-        let timer = Timer(timeInterval: 1.0 / 30, repeats: true) { [weak self] _ in
-            MainActor.assumeIsolated { self?.tick() }
+        // A view closed mid-fade frees its highlight; the run loop would
+        // keep firing the timer, so it stops itself.
+        let timer = Timer(timeInterval: 1.0 / 30, repeats: true) { [weak self] timer in
+            MainActor.assumeIsolated {
+                guard let self else { return timer.invalidate() }
+                self.tick()
+            }
         }
         RunLoop.main.add(timer, forMode: .common)
         self.timer = timer

@@ -78,5 +78,23 @@ do {
     expect(Date().timeIntervalSince(start) < 1, "a long file compares quickly")
 }
 
+do {
+    let lines = (1...20_000).map { "line \($0)" }
+    let text = lines.joined(separator: "\n")
+    let start = Date()
+    expect(ChangedLines.between(text, lines.reversed().joined(separator: "\n")) == nil,
+           "a reordered long file counts as a rewrite")
+    expect(ChangedLines.between(text, lines.shuffled().joined(separator: "\n")) == nil,
+           "a shuffled long file counts as a rewrite")
+    expect(Date().timeIntervalSince(start) < 0.5, "a reordered long file gives up quickly")
+}
+
+do {
+    let big = (1...8000).map { "x\($0)" }
+    let new = big.prefix(20).joined(separator: "\n")
+    let lines = ChangedLines.between(big.joined(separator: "\n"), new)
+    expect(lines?.deletedAt == [(new as NSString).length], "a large removal still marks where it was")
+}
+
 print("\n\(passed) passed, \(failed) failed")
 exit(failed == 0 ? 0 : 1)

@@ -176,7 +176,8 @@ struct ReaderView: NSViewRepresentable {
             // while translations show, which the new rendering drops anyway.
             let previousRendering = renderedText != nil && renderedText != text
                 && fontSize == renderedSize && baseURL == renderedBaseURL && unitStates.isEmpty
-                ? textView.textStorage.map(Self.comparableText) : nil
+                && (textView.textStorage?.length ?? 0) <= ChangedLines.maxLength
+                ? textView.textStorage.map { Self.comparableLines($0).keys } : nil
             renderedText = text
             renderedSize = fontSize
             renderedBaseURL = baseURL
@@ -298,24 +299,47 @@ struct ReaderView: NSViewRepresentable {
             )
         }
 
-        private func showChanges(from previous: String?, to rendered: NSAttributedString) {
-            (textView as? ExitingTextView)?.changeHighlight.show(
-                previous.flatMap { ChangedLines.between($0, Self.comparableText(rendered)) }
-            )
+        private func showChanges(from previous: [String]?, to rendered: NSAttributedString) {
+            (textView as? ExitingTextView)?.changeHighlight.show(previous.flatMap { previous in
+                guard rendered.length <= ChangedLines.maxLength else { return nil }
+                let lines = Self.comparableLines(rendered)
+                return ChangedLines.between(oldLines: previous, newLines: lines.keys, newLineLengths: lines.lengths)
+            })
         }
 
-        /// The rendered text with each checkbox as ☐ or ☑, one character
-        /// each like the attachment it stands for, so ticking a box counts
-        /// as a change while offsets stay those of the rendering.
-        private static func comparableText(_ rendered: NSAttributedString) -> String {
-            let text = NSMutableString(string: rendered.string)
-            rendered.enumerateAttribute(
-                MarkdownRenderer.copyTextKey, in: NSRange(location: 0, length: rendered.length)
-            ) { value, range, _ in
-                guard range.length == 1, let unit = (value as? String)?.utf16.first else { return }
-                text.replaceCharacters(in: range, with: String(utf16CodeUnits: [unit], count: 1))
+        /// Each rendered line as a key that changes when what it shows
+        /// does: its text, with each checkbox as ☐ or ☑ (the attachment
+        /// character is the same either way), and the fonts of its runs, so
+        /// `plain` → `**plain**` or `#` → `##` counts as a change too.
+        private static func comparableLines(_ rendered: NSAttributedString) -> (keys: [String], lengths: [Int]) {
+            let string = rendered.string as NSString
+            var keys: [String] = []
+            var lengths: [Int] = []
+            var start = 0
+            while true {
+                let newline = string.range(of: "\n", options: .literal, range: NSRange(location: start, length: string.length - start))
+                let end = newline.location == NSNotFound ? string.length : newline.location
+                let range = NSRange(location: start, length: end - start)
+                let line = NSMutableString(string: string.substring(with: range))
+                var fonts = ""
+                rendered.enumerateAttributes(in: range) { attributes, run, _ in
+                    if let box = attributes[MarkdownRenderer.copyTextKey] as? String, run.length == 1,
+                       let unit = box.utf16.first {
+                        line.replaceCharacters(
+                            in: NSRange(location: run.location - start, length: 1),
+                            with: String(utf16CodeUnits: [unit], count: 1)
+                        )
+                    }
+                    if let font = attributes[.font] as? NSFont {
+                        fonts += "\(font.pointSize):\(font.fontDescriptor.symbolicTraits.rawValue);"
+                    }
+                }
+                keys.append((line as String) + "\u{0}" + fonts)
+                lengths.append(range.length)
+                guard newline.location != NSNotFound else { break }
+                start = end + 1
             }
-            return text as String
+            return (keys, lengths)
         }
 
         private func install(_ rendering: MarkdownRenderer.Rendering, generation: Int) {

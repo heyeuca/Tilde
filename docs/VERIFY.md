@@ -142,7 +142,8 @@ sandboxed Debug build; re-check on a release build.
       Reader (UNVERIFIED)
 - [ ] Changed and added lines get a yellow band for ~1.5 s that fades
       over ~1.5 s; removed lines leave a thin line where they were. Same
-      in Reader, where ticking a checkbox counts as a change
+      in Reader, where ticking a checkbox, making a word bold or changing
+      a heading level counts as a change
 - [ ] Typing while the band shows removes it at once
 - [ ] Replacing most of the file (more than half the lines): no band
 - [ ] Reduce Motion on: the band holds ~3 s and disappears without fading
