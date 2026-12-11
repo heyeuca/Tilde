@@ -236,7 +236,8 @@ Three kinds of code say otherwise, each for a reason the compiler can check
     share another (about 30 ms at worst), and what's left when it runs out
     is marked whole. Reader clears the marks when a translation or the
     metadata header edits the installed text. A rewrite of more than
-    half the lines, or a text over 1 M characters, isn't marked.
+    half the lines, a text over 1 M characters, or a Reader page showing
+    translations is marked whole: no reload goes unmarked.
   - Marks are drawn in `drawBackground(in:)` for the visible characters
     only (TextKit 2 segments in the editor, TextKit 1 enclosing rects in
     Reader), so the text, its attributes and undo are untouched. They hold

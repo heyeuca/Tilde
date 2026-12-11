@@ -137,13 +137,14 @@ do {
 do {
     let old = (1...40).map { "line \($0)" }.joined(separator: "\n")
     let new = (1...40).map { "other \($0)" }.joined(separator: "\n")
-    expect(ChangedLines.between(old, new) == nil, "a rewrite of most of the text isn't marked")
+    expect(changedText(old, new).count == 40, "a rewrite of most of the text marks every line")
     expect(changedText("one", "two") == ["two"], "a short file's only line is still marked")
 }
 
 do {
     let big = String(repeating: "x\n", count: ChangedLines.maxLength)
-    expect(ChangedLines.between(big, big + "y") == nil, "texts over the size limit aren't compared")
+    expect(ChangedLines.between(big, big + "y")?.changed.count == ChangedLines.maxLength + 1,
+           "texts over the size limit are marked whole")
 }
 
 do {
@@ -161,10 +162,10 @@ do {
     let lines = (1...20_000).map { "line \($0)" }
     let text = lines.joined(separator: "\n")
     let start = Date()
-    expect(ChangedLines.between(text, lines.reversed().joined(separator: "\n")) == nil,
-           "a reordered long file counts as a rewrite")
-    expect(ChangedLines.between(text, lines.shuffled().joined(separator: "\n")) == nil,
-           "a shuffled long file counts as a rewrite")
+    expect(ChangedLines.between(text, lines.reversed().joined(separator: "\n"))?.changed.count == 20_000,
+           "a reordered long file is marked whole")
+    expect(ChangedLines.between(text, lines.shuffled().joined(separator: "\n"))?.changed.count == 20_000,
+           "a shuffled long file is marked whole")
     expect(Date().timeIntervalSince(start) < 0.5, "a reordered long file gives up quickly")
 }
 

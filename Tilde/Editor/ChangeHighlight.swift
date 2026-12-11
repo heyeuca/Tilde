@@ -103,7 +103,16 @@ final class ChangeHighlight {
         }
 
         NSColor.systemYellow.withAlphaComponent(0.4 * strength).setFill()
-        for range in lines.changed {
+        // The ranges are in text order: a whole file marked after a rewrite
+        // can hold one per line, so start at the first that reaches the
+        // visible text and stop past it.
+        var low = 0, high = lines.changed.count
+        while low < high {
+            let middle = (low + high) / 2
+            if NSMaxRange(lines.changed[middle]) <= visible.location { low = middle + 1 } else { high = middle }
+        }
+        for range in lines.changed[low...] {
+            guard range.location < NSMaxRange(visible) else { break }
             let shown = NSIntersectionRange(range, visible)
             guard shown.length > 0 else { continue }
             for rect in geometry.rects(shown) {

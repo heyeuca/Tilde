@@ -33,7 +33,8 @@ nonisolated struct ChangedLines: Equatable {
         var text: String
     }
 
-    /// Texts longer than this (UTF-16) aren't compared.
+    /// Texts longer than this (UTF-16) aren't compared: all of the new
+    /// text is marked.
     static let maxLength = 1_000_000
     /// Most edits either diff looks for. Past this its work and memory
     /// grow too much for the main thread: lines count as a rewrite, and a
@@ -48,17 +49,28 @@ nonisolated struct ChangedLines: Equatable {
     /// with them, so a rewritten word reads as one change, not as letters.
     static let joinedGap = 2
 
-    /// What changed from `old` to `new`, or `nil` when there's nothing
-    /// useful to show: no change, a text too long to compare, or a rewrite
-    /// of most of the text, where marking everything would only flash the
-    /// whole window.
+    /// What changed from `old` to `new`, or `nil` when nothing did. A
+    /// rewrite of most of the text, or a text too long to compare, marks
+    /// all of it: a reload is never silent.
     static func between(_ old: String, _ new: String) -> ChangedLines? {
         guard old != new else { return nil }
-        guard (old as NSString).length <= maxLength, (new as NSString).length <= maxLength else { return nil }
         func lines(_ text: String) -> [Line] {
             text.components(separatedBy: "\n").map { Line(key: $0, text: $0) }
         }
         return between(oldLines: lines(old), newLines: lines(new))
+    }
+
+    /// Every non-empty line of a text, for a change too large or too
+    /// different to show in detail.
+    static func everything(_ lines: [Line]) -> ChangedLines? {
+        var result = ChangedLines()
+        var offset = 0
+        for line in lines {
+            let length = (line.text as NSString).length
+            if length > 0 { result.changed.append(NSRange(location: offset, length: length)) }
+            offset += length + 1
+        }
+        return result.isEmpty ? nil : result
     }
 
     /// The same for texts already split at `\n`.
@@ -66,7 +78,7 @@ nonisolated struct ChangedLines: Equatable {
         guard oldLines != newLines else { return nil }
         let newLengths = newLines.map { ($0.text as NSString).length }
         let newLength = newLengths.reduce(0, +) + max(0, newLengths.count - 1)
-        guard newLength <= maxLength else { return nil }
+        guard newLength <= maxLength else { return everything(newLines) }
 
         // Agents mostly append or touch one section: trim what's shared.
         var prefix = 0
@@ -90,7 +102,7 @@ nonisolated struct ChangedLines: Equatable {
             if let count = counts[line.key], count > 0 { counts[line.key] = count - 1 } else { unmatchedNew += 1 }
         }
         let rewriteLimit = max(10, newLines.count / 2)
-        if unmatchedNew > rewriteLimit { return nil }
+        if unmatchedNew > rewriteLimit { return everything(newLines) }
 
         // Aligning lines is capped by `maxLineEdits` and gets its own
         // budget, so a long file with scattered edits is still aligned.
@@ -104,9 +116,9 @@ nonisolated struct ChangedLines: Equatable {
         } else if let script = editScript(ids(oldMiddle.map(\.key), newMiddle.map(\.key)), maxEdits: maxLineEdits, budget: &lineBudget) {
             lineHunks = hunks(script, oldCount: oldMiddle.count, newCount: newMiddle.count)
         } else {
-            return nil
+            return everything(newLines)
         }
-        if lineHunks.reduce(0, { $0 + $1.new.count }) > rewriteLimit { return nil }
+        if lineHunks.reduce(0, { $0 + $1.new.count }) > rewriteLimit { return everything(newLines) }
 
         // Start offset of each line of the new text, plus one past the end.
         var lineStarts: [Int] = []

@@ -172,12 +172,14 @@ struct ReaderView: NSViewRepresentable {
             guard let textView else { return }
             let text = document.textStorage.string
             // The source changed under an open Reader (another app wrote the
-            // file, #32): compare the renderings to mark what changed. Not
-            // while translations show, which the new rendering drops anyway.
-            let previousRendering = renderedText != nil && renderedText != text
-                && fontSize == renderedSize && baseURL == renderedBaseURL && unitStates.isEmpty
-                && (textView.textStorage?.length ?? 0) <= ChangedLines.maxLength
-                ? textView.textStorage.map(Self.comparableLines) : nil
+            // file, #32): compare the renderings to mark what changed. While
+            // translations show, the old rendering isn't the original text,
+            // so all of the new one is marked.
+            let sourceChanged = renderedText != nil && renderedText != text
+                && fontSize == renderedSize && baseURL == renderedBaseURL
+            let previousRendering: ChangeSource? = !sourceChanged ? nil
+                : !unitStates.isEmpty ? .unknown
+                : textView.textStorage.map { .rendering(Self.comparableLines($0)) }
             renderedText = text
             renderedSize = fontSize
             renderedBaseURL = baseURL
@@ -299,11 +301,22 @@ struct ReaderView: NSViewRepresentable {
             )
         }
 
-        private func showChanges(from previous: [ChangedLines.Line]?, to rendered: NSAttributedString) {
-            (textView as? ExitingTextView)?.changeHighlight.show(previous.flatMap { previous in
-                guard rendered.length <= ChangedLines.maxLength else { return nil }
-                return ChangedLines.between(oldLines: previous, newLines: Self.comparableLines(rendered))
-            })
+        /// What a new rendering is compared with.
+        private enum ChangeSource {
+            case rendering([ChangedLines.Line])
+            /// Not comparable: mark all of the new rendering.
+            case unknown
+        }
+
+        private func showChanges(from previous: ChangeSource?, to rendered: NSAttributedString) {
+            let lines = previous.map { _ in Self.comparableLines(rendered) }
+            let changes: ChangedLines?
+            switch previous {
+            case .none: changes = nil
+            case let .rendering(old): changes = lines.flatMap { ChangedLines.between(oldLines: old, newLines: $0) }
+            case .unknown: changes = lines.flatMap(ChangedLines.everything)
+            }
+            (textView as? ExitingTextView)?.changeHighlight.show(changes)
         }
 
         /// Each rendered line, keyed so the key changes when what it shows

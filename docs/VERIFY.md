@@ -147,7 +147,7 @@ sandboxed Debug build; re-check on a release build.
       ~1.5 s. Same in Reader, where ticking a checkbox, making a word bold
       or changing a heading level counts as a change
 - [ ] Typing while the marks show removes them at once
-- [ ] Replacing most of the file (more than half the lines): no marks
+- [ ] Replacing most of the file (more than half the lines): every line is marked
 - [ ] Reduce Motion on: the marks hold ~3 s and disappears without fading
       (UNVERIFIED)
 - [ ] Dark mode: the marks are visible but quiet
