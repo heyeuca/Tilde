@@ -104,6 +104,29 @@ do {
 }
 expect(changedText("a\nb\n", "a\nb\nc\nd\n") == ["c", "d"], "added lines are marked one by one, without their newlines")
 
+
+// MARK: - Blank lines
+
+do {
+    let lines = ChangedLines.between("a\nfoo\nb", "a\n\nb")
+    expect(lines?.removedLines == [2], "a line cleared to empty marks its place")
+}
+do {
+    let lines = ChangedLines.between("a\nb", "a\n\nb")
+    expect(lines?.removedLines == [2], "an added blank line marks its place")
+}
+
+do {
+    // A long file with scattered one-word edits is still aligned.
+    var lines = (1...20_000).map { "line \($0) of the plan" }
+    let old = lines.joined(separator: "\n")
+    for index in stride(from: 100, to: 20_000, by: 200) { lines[index] = "line \(index + 1) of the PLAN" }
+    let start = Date()
+    let changed = ChangedLines.between(old, lines.joined(separator: "\n"))?.changed.count ?? 0
+    expect(changed == 100, "scattered edits in a long file are all marked")
+    expect(Date().timeIntervalSince(start) < 0.5, "scattered edits in a long file compare quickly")
+}
+
 do {
     let new = "한글\n줄 하나 더\n😀 emoji\n"
     let ranges = ChangedLines.between("한글\n", new)?.changed ?? []

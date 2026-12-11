@@ -230,9 +230,12 @@ Three kinds of code say otherwise, each for a reason the compiler can check
     a one-word edit marks the word. Unchanged runs of two characters or
     fewer between changes join them, so a rewritten word reads as one.
   - Added lines are marked without their `\n`; removed text inside a line
-    is a thin vertical mark, removed lines a thin line across the column.
-  - All diffs of one reload share a work budget (about 30 ms at worst);
-    what's left when it runs out is marked whole. A rewrite of more than
+    is a thin vertical mark, removed lines (and added or emptied blank
+    lines, which have nothing to fill) a thin line across the column.
+  - Aligning lines has its own budget; the character diffs of one reload
+    share another (about 30 ms at worst), and what's left when it runs out
+    is marked whole. Reader clears the marks when a translation or the
+    metadata header edits the installed text. A rewrite of more than
     half the lines, or a text over 1 M characters, isn't marked.
   - Marks are drawn in `drawBackground(in:)` for the visible characters
     only (TextKit 2 segments in the editor, TextKit 1 enclosing rects in

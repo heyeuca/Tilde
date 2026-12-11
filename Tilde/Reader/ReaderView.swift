@@ -484,6 +484,8 @@ struct ReaderView: NSViewRepresentable {
                     replacement.addAttribute(key, value: value, range: whole)
                 }
             }
+            // The change marks' offsets wouldn't line up any more.
+            (textView as? ExitingTextView)?.changeHighlight.clear()
             storage.replaceCharacters(in: range, with: replacement)
             return replacement.length - range.length
         }
@@ -512,6 +514,7 @@ struct ReaderView: NSViewRepresentable {
             guard !translated.isEmpty else { return }
             var anchor = scrollAnchor()
             let anchorIndex = anchor?.index ?? 0
+            (textView as? ExitingTextView)?.changeHighlight.clear()
             storage.beginEditing()
             // Back to front, so the ranges still ahead keep their offsets.
             for item in translated.reversed() {
@@ -604,6 +607,7 @@ struct ReaderView: NSViewRepresentable {
             let rebuilt = makeRenderer(fontSize: renderedSize, baseURL: renderedBaseURL)
                 .metadataHeader(header.metadata, followedByBody: header.bodyFollows)
             let origin = textView?.enclosingScrollView?.contentView.bounds.origin
+            (textView as? ExitingTextView)?.changeHighlight.clear()
             storage.replaceCharacters(in: NSRange(location: 0, length: header.length), with: rebuilt)
             installedHeader?.length = rebuilt.length
             if let origin, let scrollView = textView?.enclosingScrollView {

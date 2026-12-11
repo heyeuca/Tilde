@@ -15,9 +15,10 @@ import Foundation
 nonisolated struct ChangedLines: Equatable {
     /// Characters added or changed. New lines are one range each run.
     var changed: [NSRange] = []
-    /// Where whole lines were removed with nothing added in their place:
-    /// the start of the line that now follows them, or the text's length
-    /// when they were at the end.
+    /// Where whole lines were removed with nothing added in their place
+    /// (the start of the line that now follows them, or the text's length
+    /// when they were at the end), and where a line was added or emptied
+    /// with nothing left on it to mark (its start).
     var removedLines: [Int] = []
     /// Where characters were removed inside a line with nothing added in
     /// their place.
@@ -42,6 +43,7 @@ nonisolated struct ChangedLines: Equatable {
     /// Steps all the diffs of one comparison may take together (about
     /// 30 ms at worst). Once spent, lines still to compare are marked whole.
     static let workBudget = 3_000_000
+    static let lineWorkBudget = 50_000_000
     /// Unchanged runs this short between two changes in a line are marked
     /// with them, so a rewritten word reads as one change, not as letters.
     static let joinedGap = 2
@@ -90,13 +92,16 @@ nonisolated struct ChangedLines: Equatable {
         let rewriteLimit = max(10, newLines.count / 2)
         if unmatchedNew > rewriteLimit { return nil }
 
+        // Aligning lines is capped by `maxLineEdits` and gets its own
+        // budget, so a long file with scattered edits is still aligned.
+        var lineBudget = lineWorkBudget
         var budget = workBudget
 
         // Only added or only removed lines need no diff, however many.
         let lineHunks: [Hunk]
         if oldMiddle.isEmpty || newMiddle.isEmpty {
             lineHunks = [Hunk(old: 0 ..< oldMiddle.count, new: 0 ..< newMiddle.count)]
-        } else if let script = editScript(ids(oldMiddle.map(\.key), newMiddle.map(\.key)), maxEdits: maxLineEdits, budget: &budget) {
+        } else if let script = editScript(ids(oldMiddle.map(\.key), newMiddle.map(\.key)), maxEdits: maxLineEdits, budget: &lineBudget) {
             lineHunks = hunks(script, oldCount: oldMiddle.count, newCount: newMiddle.count)
         } else {
             return nil
@@ -116,8 +121,13 @@ nonisolated struct ChangedLines: Equatable {
         /// Marks whole lines of the new text, each without its `\n` (which
         /// would paint to the end of the line); empty lines show nothing.
         func markLines(_ lines: Range<Int>, in result: inout ChangedLines) {
-            for line in lines where newLengths[line] > 0 {
-                result.changed.append(NSRange(location: lineStarts[line], length: newLengths[line]))
+            for line in lines {
+                if newLengths[line] > 0 {
+                    result.changed.append(NSRange(location: lineStarts[line], length: newLengths[line]))
+                } else {
+                    // A blank line has no characters to fill: mark its place.
+                    result.removedLines.append(lineStarts[line])
+                }
             }
         }
         func startOfLine(_ line: Int) -> Int { line < newLines.count ? lineStarts[line] : newLength }
