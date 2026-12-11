@@ -116,6 +116,48 @@ a release build.
 - [ ] Logout and restart: same as ⌘Q (UNVERIFIED)
 - [ ] Sparkle Install Update relaunch: untitled text comes back (UNVERIFIED)
 
+## External changes (#32)
+
+Another app writes a file open in Tilde. Checked on an ad-hoc signed,
+sandboxed Debug build; re-check on a release build.
+
+- [ ] Clean window, `printf … > file`: the new text shows within ~1 s
+      (regression-tested by `Tests/ui_smoke.sh`)
+- [ ] Clean window, temp file + `mv` over the original, twice in a row:
+      both show (regression-tested by `Tests/ui_smoke.sh`)
+- [ ] Clean window, `NSFileCoordinator` write: shows
+- [ ] Reader on: re-renders with the new content
+- [ ] A burst (a write every 0.1 s for 2 s): the window updates during the
+      burst, about once a second, and ends on the last write
+- [ ] Edit, ⌘S, then ⌘Z: the undo still works (own saves don't reload;
+      regression-tested by `Tests/ui_smoke.sh`)
+- [ ] Unsaved edits, then a plain write: the window keeps the edits and
+      the file keeps the other app's text (regression-tested by
+      `Tests/ui_smoke.sh`); the next save shows "changed by another
+      application" (check by hand)
+- [ ] `touch file` on a clean window: no reload, undo kept, and the next
+      edit autosaves without a conflict sheet
+- [ ] Korean or Japanese input mid-composition when a write lands: the
+      composition isn't lost (UNVERIFIED)
+- [ ] An agent (Claude Code, Codex) rewriting `PLAN.md` while it's open in
+      Reader (UNVERIFIED)
+- [ ] Only the changed characters get a yellow mark (a replaced word, a
+      ticked `x`); added lines are marked to their last character, not to
+      the window edge; removed words leave a thin vertical mark, removed
+      lines a thin line between lines. The marks hold ~1.5 s and fade over
+      ~1.5 s. Same in Reader, where ticking a checkbox, making a word bold
+      or changing a heading level counts as a change
+- [ ] Typing while the marks show removes them at once
+- [ ] Replacing most of the file (more than half the lines): every line is marked
+- [ ] Reduce Motion on: the marks hold ~3 s and disappears without fading
+      (UNVERIFIED)
+- [ ] Dark mode: the marks are visible but quiet
+      (UNVERIFIED)
+- [ ] A 400-line file scrolled to ~60 %: after a reload the editor stays
+      near the same spot and Reader moves a little (0.60 → 0.54), neither
+      jumps to the top. Where the caret lands is UNVERIFIED; keeping the
+      exact position is a follow-up
+
 ## Performance (targets from PRODUCT.md §28)
 
 - [ ] Cold launch < 500 ms perceived (smoke bundle measured ~225 ms

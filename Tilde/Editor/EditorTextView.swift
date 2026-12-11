@@ -29,6 +29,9 @@ final class EditorTextView: NSTextView {
     /// Markdown documents; see EditorTextView+MarkdownEditing.swift.
     var formatsMarkdown = false
 
+    /// Lines another app just changed, drawn behind the text (#32).
+    private(set) lazy var changeHighlight = ChangeHighlight(view: self)
+
     /// Trackpad pinch changes the shared font size (#4).
     private let pinchFontSize = PinchFontSizeTracker()
     override func magnify(with event: NSEvent) { pinchFontSize.handle(event) }
@@ -170,7 +173,17 @@ final class EditorTextView: NSTextView {
             let contentManager = layoutManager.textContentManager,
             let textStorage,
             textStorage.length > 0
-        else { return }
+        else {
+            // Another app emptied the file: still mark where the text was.
+            if changeHighlight.isActive, let layoutManager = textLayoutManager {
+                drawChangeHighlight(
+                    viewport: layoutManager.documentRange,
+                    columnX: textContainerOrigin.x,
+                    columnWidth: max(0, bounds.width - textContainerInset.width * 2)
+                )
+            }
+            return
+        }
 
         // The band spans from the (possibly shifted) text origin on the left
         // to the mirrored margin on the right; total side margins stay
@@ -223,5 +236,54 @@ final class EditorTextView: NSTextView {
             return true
         }
         flush()
+
+        if changeHighlight.isActive {
+            drawChangeHighlight(viewport: viewport, columnX: originX, columnWidth: max(0, bounds.width - inset.width * 2))
+        }
+    }
+
+    /// The marks on text another app just changed (#32), over the visible
+    /// characters only.
+    private func drawChangeHighlight(viewport: NSTextRange, columnX: CGFloat, columnWidth: CGFloat) {
+        guard let layoutManager = textLayoutManager, let contentManager = layoutManager.textContentManager else { return }
+        let documentStart = contentManager.documentRange.location
+        let origin = textContainerOrigin
+        func location(_ offset: Int) -> NSTextLocation? {
+            contentManager.location(documentStart, offsetBy: offset)
+        }
+        let start = contentManager.offset(from: documentStart, to: viewport.location)
+        let end = contentManager.offset(from: documentStart, to: viewport.endLocation)
+
+        let geometry = ChangeHighlight.Geometry(
+            visible: NSRange(location: start, length: max(0, end - start)),
+            rects: { range in
+                guard let from = location(range.location), let to = location(NSMaxRange(range)),
+                      let textRange = NSTextRange(location: from, end: to)
+                else { return [] }
+                var rects: [NSRect] = []
+                layoutManager.enumerateTextSegments(in: textRange, type: .highlight, options: []) { _, frame, _, _ in
+                    if frame.width > 0 { rects.append(frame.offsetBy(dx: origin.x, dy: origin.y)) }
+                    return true
+                }
+                return rects
+            },
+            caret: { offset in
+                guard let at = location(offset) else { return nil }
+                var caret: NSRect?
+                layoutManager.enumerateTextSegments(
+                    in: NSTextRange(location: at), type: .selection, options: [.rangeNotRequired]
+                ) { _, frame, _, _ in
+                    caret = frame.offsetBy(dx: origin.x, dy: origin.y)
+                    return false
+                }
+                // An empty text may lay out no line to ask: use its first.
+                if caret == nil, offset == 0 {
+                    let height = NSLayoutManager().defaultLineHeight(for: self.font ?? .systemFont(ofSize: NSFont.systemFontSize))
+                    caret = NSRect(x: origin.x, y: origin.y, width: 0, height: height)
+                }
+                return caret
+            }
+        )
+        changeHighlight.draw(geometry, columnX: columnX, columnWidth: columnWidth)
     }
 }

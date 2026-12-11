@@ -10,6 +10,7 @@
 #   4. CRLF paste                → normalized to LF; saved bytes stay clean
 #   5. Mixed line endings        → an edit keeps untouched lines' endings
 #   6. ⌘Q with untitled text     → no alert; relaunch brings the text back
+#   7. Another app writes the file → a clean window shows it; edits are kept
 #
 # Scenario 4 uses the clipboard: the current TEXT clipboard is saved and
 # restored, but non-text clipboard content is lost.
@@ -55,6 +56,24 @@ launch() { # $@ = extra `open` arguments (a file to open); IGNORE_STATE=NO resto
 }
 
 editor_text() { tell_app 'get value of text area 1 of scroll area 1 of group 1 of front window'; }
+# Polls until the editor shows $1, for up to 5 s: a reload's timing varies.
+wait_editor_text() {
+    local i
+    for i in {1..25}; do
+        [[ "$(editor_text)" == "$1" ]] && return 0
+        sleep 0.2
+    done
+    return 1
+}
+# Polls until the file holds $2, for up to 5 s.
+wait_file_text() {
+    local i
+    for i in {1..25}; do
+        [[ "$(cat "$1")" == "$2" ]] && return 0
+        sleep 0.2
+    done
+    return 1
+}
 type_text() { tell_app "keystroke \"$1\""; }
 
 trap 'kill_app; rm -rf "$WORK"' EXIT
@@ -197,6 +216,38 @@ if IGNORE_STATE=NO launch; then
     fi
 else
     result 1 "quit keeps untitled text (no window)"
+fi
+kill_app
+
+# ── 7. Another app writes the open file (#32) ──────────────────────────────
+# Plain writes (a redirect, a temp file renamed over the original) reach a
+# clean window; Tilde's own save keeps its undo history; an edited window
+# keeps the user's text and leaves the file alone.
+printf 'one\n' > "$WORK/plan.md"
+if launch "$WORK/plan.md"; then
+    printf 'two\n' > "$WORK/plan.md"
+    wait_editor_text "two"; result $? "a plain write shows up in a clean window"
+    printf 'three\n' > "$WORK/plan.tmp"; mv "$WORK/plan.tmp" "$WORK/plan.md"
+    wait_editor_text "three"; result $? "a temp file renamed over it shows up"
+    printf 'four\n' > "$WORK/plan.tmp"; mv "$WORK/plan.tmp" "$WORK/plan.md"
+    wait_editor_text "four"; result $? "a second rename in a row shows up too"
+    type_text "X"
+    wait_editor_text "Xfour"
+    tell_app 'keystroke "s" using command down'
+    wait_file_text "$WORK/plan.md" "Xfour"
+    # A reload from our own save would land within ~1 s; give it time to.
+    sleep 1.5
+    tell_app 'keystroke "z" using command down'
+    wait_editor_text "four"; result $? "Tilde's own save keeps the undo history"
+    type_text "Y"
+    wait_editor_text "Yfour"
+    printf 'external\n' > "$WORK/plan.md"
+    # Nothing should happen: wait past the reload delay before checking.
+    sleep 2
+    [[ "$(editor_text)" == "Yfour" ]]; result $? "an edited window keeps the user's text"
+    [[ "$(cat "$WORK/plan.md")" == "external" ]]; result $? "an edited window doesn't overwrite the write"
+else
+    result 1 "external write checks (no window)"
 fi
 kill_app
 

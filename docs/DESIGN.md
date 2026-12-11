@@ -206,6 +206,51 @@ Three kinds of code say otherwise, each for a reason the compiler can check
   exchanged at launch and runs only for a clean document, which still
   reloads. An edited one keeps its text, and its next save shows AppKit's
   "changed by another application" sheet, as after a plain write.
+- A plain write by another app reaches a clean window too (#32,
+  `NSDocument+ExternalReload.swift`). AppKit sends
+  `presentedItemDidChange()` for redirects and temp-file renames as well,
+  but reverts only after a coordinated write. The exchanged hook above
+  also schedules a check: after 0.3 s without another notification (at
+  most 1 s into a burst), a clean document whose file has a different
+  modification date (newer or older) and different bytes is reverted with
+  `revert(toContentsOf:ofType:)`.
+  Nothing new watches files. Same bytes only adopt the new date; marked
+  text postpones the check. Like Revert To, the revert clears undo; the
+  view stays near where it was, and keeping it exactly (and the caret) is
+  left for a follow-up.
+- What a reload changed is marked, then fades (#32, `ChangedLines.swift`,
+  `ChangeHighlight.swift`). The editor compares the outgoing storage's
+  text with the new one when `attach` swaps documents (so Revert To is
+  marked too); Reader compares the old and new renderings line by line,
+  keyed by text plus each run's font (so bold or a heading level counts)
+  with checkboxes as ☐ / ☑.
+  - Lines are aligned first (shared start and end trimmed, then Myers'
+    diff capped at 500 edits, so a reordered file gives up in
+    milliseconds). In each group of replaced lines, old and new lines are
+    paired by likeness, and each pair is compared character by character:
+    a one-word edit marks the word. When the group gained or lost lines
+    (in Reader, a paragraph split by a new blank line), it is also
+    compared as one text, and whichever marks fewer characters wins, so
+    text that only moved to the next line isn't marked. Unchanged runs of two characters or
+    fewer between changes join them, so a rewritten word reads as one.
+  - Added lines are marked without their `\n`; removed text inside a line
+    is a thin vertical mark, removed lines (and added or emptied blank
+    lines, which have nothing to fill) a thin line across the column.
+  - Aligning lines has its own budget; the character diffs of one reload
+    share another (about 30 ms at worst), and what's left when it runs out
+    is marked whole. The comparison runs off the main thread;
+    a result for text that changed meanwhile is dropped. When a Reader
+    translation or the metadata header replaces installed text, the marks
+    move with it, and a mark inside a replaced paragraph covers the whole
+    replacement. An emptied file is marked with a line where its text
+    began. A rewrite of more than
+    half the lines, a text over 1 M characters, or a Reader page showing
+    translations is marked whole: no reload goes unmarked.
+  - Marks are drawn in `drawBackground(in:)` for the visible characters
+    only (TextKit 2 segments in the editor, TextKit 1 enclosing rects in
+    Reader), so the text, its attributes and undo are untouched. They hold
+    1.5 s and fade over 1.5 s (Reduce Motion: 3 s, no fade); typing clears
+    them.
 - Markdown-ness for styling/Reader follows the LIVE file URL
   (`TextDocument.isMarkdown(openedAsMarkdown:fileURL:)`): the current
   extension wins, so Save As between `.md` and `.txt`/`.json` switches

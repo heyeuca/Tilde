@@ -171,6 +171,15 @@ struct ReaderView: NSViewRepresentable {
         func render(document: TextDocument, fontSize: CGFloat, baseURL: URL?, restoringFraction: CGFloat? = nil) {
             guard let textView else { return }
             let text = document.textStorage.string
+            // The source changed under an open Reader (another app wrote the
+            // file, #32): compare the renderings to mark what changed. When
+            // they can't be compared (translations showing, or a new size or
+            // base URL restyled everything), all of the new one is marked.
+            let sourceChanged = renderedText != nil && renderedText != text
+            let comparable = fontSize == renderedSize && baseURL == renderedBaseURL && unitStates.isEmpty
+            let previousRendering: ChangeSource? = !sourceChanged ? nil
+                : !comparable ? .unknown
+                : textView.textStorage.map { .rendering(Rendered(NSAttributedString(attributedString: $0))) }
             renderedText = text
             renderedSize = fontSize
             renderedBaseURL = baseURL
@@ -182,6 +191,7 @@ struct ReaderView: NSViewRepresentable {
                 let rendering = renderer.renderDocument(text)
                 textView.textStorage?.setAttributedString(rendering.text)
                 install(rendering, generation: token)
+                showChanges(from: previousRendering, to: rendering.text)
                 if let restoringFraction = restoringFraction.map({
                     rendering.renderedFraction(forSourceFraction: $0, sourceLength: (text as NSString).length)
                 }) {
@@ -208,6 +218,7 @@ struct ReaderView: NSViewRepresentable {
                     guard let self, self.generation == token, let textView = self.textView else { return }
                     textView.textStorage?.setAttributedString(rendered)
                     self.install(rendering, generation: token)
+                    self.showChanges(from: previousRendering, to: rendered)
                     // Unfolded while this render was on its way: it was
                     // started with the old state, so rebuild its header now.
                     if renderer.showsAllMetadataRows != self.showsAllMetadataRows
@@ -288,6 +299,72 @@ struct ReaderView: NSViewRepresentable {
                 renderedLength: length,
                 prefixLength: installedHeader?.length
             )
+        }
+
+        /// What a new rendering is compared with.
+        private enum ChangeSource {
+            case rendering(Rendered)
+            /// Not comparable: mark all of the new rendering.
+            case unknown
+        }
+
+        /// An immutable copy of a rendering, read off the main thread.
+        nonisolated private struct Rendered: @unchecked Sendable {
+            let text: NSAttributedString
+            init(_ text: NSAttributedString) { self.text = text }
+        }
+
+        private func showChanges(from previous: ChangeSource?, to rendered: NSAttributedString) {
+            guard let highlight = (textView as? ExitingTextView)?.changeHighlight else { return }
+            guard let previous else { return highlight.clear() }
+            let new = Rendered(NSAttributedString(attributedString: rendered))
+            highlight.show {
+                let lines = Self.comparableLines(new.text)
+                switch previous {
+                case let .rendering(old): return ChangedLines.between(oldLines: Self.comparableLines(old.text), newLines: lines)
+                case .unknown: return ChangedLines.everything(lines)
+                }
+            }
+        }
+
+        /// Each rendered line, keyed so the key changes when what it shows
+        /// does: its text, with each checkbox as ☐ or ☑ (the attachment
+        /// character is the same either way), plus the fonts of its runs and
+        /// where they lie, so `plain` → `**plain**`, `#` → `##` or a moved
+        /// bold span counts as a change too.
+        nonisolated private static func comparableLines(_ rendered: NSAttributedString) -> [ChangedLines.Line] {
+            let string = rendered.string as NSString
+            var lines: [ChangedLines.Line] = []
+            var start = 0
+            while true {
+                let newline = string.range(of: "\n", options: .literal, range: NSRange(location: start, length: string.length - start))
+                let end = newline.location == NSNotFound ? string.length : newline.location
+                let range = NSRange(location: start, length: end - start)
+                let text = NSMutableString(string: string.substring(with: range))
+                var fonts = ""
+                var style = ""
+                rendered.enumerateAttributes(in: range) { attributes, run, _ in
+                    if let box = attributes[MarkdownRenderer.copyTextKey] as? String, run.length == 1,
+                       let unit = box.utf16.first {
+                        text.replaceCharacters(
+                            in: NSRange(location: run.location - start, length: 1),
+                            with: String(utf16CodeUnits: [unit], count: 1)
+                        )
+                    }
+                    if let font = attributes[.font] as? NSFont {
+                        let face = "\(font.pointSize):\(font.fontDescriptor.symbolicTraits.rawValue)"
+                        // Where each run lies is in the key, so moving a
+                        // bold span counts; the style is the faces alone,
+                        // so a text edit inside one run doesn't restyle.
+                        fonts += "\(run.location - start)+\(run.length):\(face);"
+                        if !style.hasSuffix(face + ";") { style += face + ";" }
+                    }
+                }
+                lines.append(ChangedLines.Line(key: (text as String) + "\u{0}" + fonts, text: text as String, style: style))
+                guard newline.location != NSNotFound else { break }
+                start = end + 1
+            }
+            return lines
         }
 
         private func install(_ rendering: MarkdownRenderer.Rendering, generation: Int) {
@@ -435,6 +512,8 @@ struct ReaderView: NSViewRepresentable {
                     replacement.addAttribute(key, value: value, range: whole)
                 }
             }
+            // A reload's marks move with the text (#32).
+            (textView as? ExitingTextView)?.changeHighlight.replaceCharacters(in: range, withLength: replacement.length)
             storage.replaceCharacters(in: range, with: replacement)
             return replacement.length - range.length
         }
@@ -467,6 +546,7 @@ struct ReaderView: NSViewRepresentable {
             // Back to front, so the ranges still ahead keep their offsets.
             for item in translated.reversed() {
                 guard let original = unitOriginals[item.id] else { continue }
+                (textView as? ExitingTextView)?.changeHighlight.replaceCharacters(in: item.range, withLength: original.length)
                 storage.replaceCharacters(in: item.range, with: original)
                 if NSMaxRange(item.range) <= anchorIndex {
                     anchor?.index += original.length - item.range.length
@@ -555,6 +635,9 @@ struct ReaderView: NSViewRepresentable {
             let rebuilt = makeRenderer(fontSize: renderedSize, baseURL: renderedBaseURL)
                 .metadataHeader(header.metadata, followedByBody: header.bodyFollows)
             let origin = textView?.enclosingScrollView?.contentView.bounds.origin
+            (textView as? ExitingTextView)?.changeHighlight.replaceCharacters(
+                in: NSRange(location: 0, length: header.length), withLength: rebuilt.length
+            )
             storage.replaceCharacters(in: NSRange(location: 0, length: header.length), with: rebuilt)
             installedHeader?.length = rebuilt.length
             if let origin, let scrollView = textView?.enclosingScrollView {
@@ -627,6 +710,9 @@ struct ReaderView: NSViewRepresentable {
         var onExit: (() -> Void)?
         override func cancelOperation(_ sender: Any?) { onExit?() }
 
+        /// Lines another app just changed, drawn behind the text (#32).
+        private(set) lazy var changeHighlight = ChangeHighlight(view: self)
+
         /// Become first responder so Esc (cancelOperation) reaches this view.
         /// Claimed when the view lands in its window, not one runloop after
         /// creation: entering Reader from the View menu or the title-bar
@@ -675,7 +761,11 @@ struct ReaderView: NSViewRepresentable {
                 let layoutManager,
                 let storage = textStorage,
                 storage.length > 0
-            else { return }
+            else {
+                // Another app emptied the file: still mark where the text was.
+                drawChangeHighlight(in: rect)
+                return
+            }
 
             EditorTheme.codeBackgroundColor.setFill()
             let origin = textContainerOrigin
@@ -707,6 +797,50 @@ struct ReaderView: NSViewRepresentable {
                     yRadius: EditorTheme.codeCornerRadius
                 ).fill()
             }
+            drawChangeHighlight(in: rect)
+        }
+
+        private func drawChangeHighlight(in rect: NSRect) {
+            guard changeHighlight.isActive, let layoutManager, let textContainer, let storage = textStorage else { return }
+            let origin = textContainerOrigin
+            let glyphs = layoutManager.glyphRange(forBoundingRect: rect.offsetBy(dx: -origin.x, dy: -origin.y), in: textContainer)
+            let length = storage.length
+
+            let geometry = ChangeHighlight.Geometry(
+                visible: layoutManager.characterRange(forGlyphRange: glyphs, actualGlyphRange: nil),
+                rects: { range in
+                    let glyphRange = layoutManager.glyphRange(forCharacterRange: range, actualCharacterRange: nil)
+                    var rects: [NSRect] = []
+                    layoutManager.enumerateEnclosingRects(
+                        forGlyphRange: glyphRange,
+                        withinSelectedGlyphRange: NSRange(location: NSNotFound, length: 0),
+                        in: textContainer
+                    ) { enclosing, _ in
+                        rects.append(enclosing.offsetBy(dx: origin.x, dy: origin.y))
+                    }
+                    return rects
+                },
+                caret: { offset in
+                    // Emptied by another app: mark where the text began.
+                    guard length > 0 else {
+                        let height = layoutManager.defaultLineHeight(for: self.font ?? .systemFont(ofSize: NSFont.systemFontSize))
+                        return NSRect(x: origin.x, y: origin.y, width: 0, height: height)
+                    }
+                    // At the end, the caret follows the last character.
+                    let atEnd = offset >= length
+                    let glyph = layoutManager.glyphIndexForCharacter(at: min(offset, length - 1))
+                    let line = layoutManager.lineFragmentUsedRect(forGlyphAt: glyph, effectiveRange: nil)
+                    let lineOrigin = layoutManager.lineFragmentRect(forGlyphAt: glyph, effectiveRange: nil).origin
+                    let x = atEnd
+                        ? line.maxX
+                        : lineOrigin.x + layoutManager.location(forGlyphAt: glyph).x
+                    // Past a final newline the caret starts the next line.
+                    let belowLast = atEnd && (storage.string as NSString).character(at: length - 1) == 0x0A
+                    return NSRect(x: x + origin.x, y: (belowLast ? line.maxY : line.minY) + origin.y,
+                                  width: 0, height: line.height)
+                }
+            )
+            changeHighlight.draw(geometry, columnX: origin.x, columnWidth: max(0, bounds.width - origin.x * 2))
         }
     }
 }

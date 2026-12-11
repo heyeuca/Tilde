@@ -180,6 +180,7 @@ struct TextEditorView: NSViewRepresentable {
         var applied: AppliedSettings?
         private(set) weak var attachedDocument: TextDocument?
         private(set) weak var textView: NSTextView?
+        private var hasAttached = false
 
         init(parent: TextEditorView) {
             self.parent = parent
@@ -190,6 +191,10 @@ struct TextEditorView: NSViewRepresentable {
         /// Points the text view at the document's own storage, then styles
         /// the whole buffer exactly once.
         func attach(_ document: TextDocument, to textView: NSTextView, in scrollView: NSScrollView, settings: AppliedSettings) {
+            // A swap after the first attach replaces text the window was
+            // showing: a reload after another app's write, or Revert To.
+            let previousText = hasAttached ? textView.textStorage?.string : nil
+            hasAttached = true
             attachedDocument = document
             self.textView = textView
             textView.textContentStorage?.textStorage = document.textStorage
@@ -215,6 +220,11 @@ struct TextEditorView: NSViewRepresentable {
             // The storage swap invalidates the gutter's line index (Revert To
             // replaces the whole document instance).
             (scrollView.verticalRulerView as? LineNumberRulerView)?.rebuildLineIndex()
+
+            if let previousText, let editor = textView as? EditorTextView {
+                let newText = document.textStorage.string
+                editor.changeHighlight.show { ChangedLines.between(previousText, newText) }
+            }
         }
 
         /// Makes the editor the window's first responder. Deferred one
@@ -406,6 +416,9 @@ struct TextEditorView: NSViewRepresentable {
         /// layout of that one paragraph computes it correctly; the range is
         /// a single paragraph, so this is cheap.
         func textDidChange(_ notification: Notification) {
+            // Typing ends the highlight of lines another app changed: its
+            // ranges would no longer line up with the text.
+            (notification.object as? EditorTextView)?.changeHighlight.clear()
             guard
                 let textView = notification.object as? NSTextView,
                 let layoutManager = textView.textLayoutManager,

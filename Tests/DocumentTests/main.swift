@@ -661,5 +661,21 @@ do {
            "a new document gets the default permissions")
 }
 
+// MARK: - External change coalescing (#32)
+
+do {
+    let start = Date(timeIntervalSinceReferenceDate: 0)
+    let quiet = ExternalChangeTiming.quiet
+    let maxWait = ExternalChangeTiming.maxWait
+    expect(ExternalChangeTiming.delay(burstStart: start, now: start) == quiet,
+           "a single change waits the quiet time")
+    expect(ExternalChangeTiming.delay(burstStart: start, now: start.addingTimeInterval(0.5)) == quiet,
+           "a change mid-burst restarts the quiet time")
+    expect(abs(ExternalChangeTiming.delay(burstStart: start, now: start.addingTimeInterval(maxWait - 0.1)) - 0.1) < 1e-9,
+           "a long burst is checked by maxWait")
+    expect(ExternalChangeTiming.delay(burstStart: start, now: start.addingTimeInterval(maxWait + 5)) == 0,
+           "a burst past maxWait is checked at once")
+}
+
 print("\n\(passed) passed, \(failed) failed")
 exit(failed == 0 ? 0 : 1)
