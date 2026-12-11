@@ -1,4 +1,4 @@
-# App Store Connect Listing (Tilde v1.6.0)
+# App Store Connect Listing (Tilde v1.7.0)
 
 The limits below are App Store Connect's. Run `python3 scripts/check_listing.py` before pasting any field into App Store Connect: it checks every field's length and its characters.
 
@@ -29,7 +29,7 @@ Describe any other character in words, as What's New does for control codes ("sh
 | --- | --- |
 | Bundle ID | `co.euca.Tilde` |
 | SKU | `tilde-macos` |
-| Version | `1.6.0` |
+| Version | `1.7.0` |
 | Primary Language | English (U.S.) |
 | Primary Category | Productivity |
 | Secondary Category | Developer Tools |
@@ -159,10 +159,7 @@ Just open the file.
 
 **What's New in This Version**
 ```
-• Translate a document in Reader, like Safari. Needs macOS 15 or later
-• Optional shortcut that opens a blank document from any app
-• Esc leaves Reader however you entered it
-• Unsaved edits are kept when another app writes the open file
+• When another app changes an open file that has no unsaved edits, the window shows the new text right away and briefly highlights what changed. Unsaved edits are still kept
 ```
 
 ---
@@ -235,10 +232,7 @@ Tilde는 MIT 라이선스의 오픈 소스입니다.
 
 **What's New in This Version**
 ```
-• Reader에서 Safari처럼 문서를 번역할 수 있습니다. macOS 15 이상이 필요합니다
-• 어떤 앱에서든 빈 문서를 여는 단축키를 지정할 수 있습니다
-• Reader에 어떻게 들어갔든 Esc로 나올 수 있습니다
-• 열어 둔 파일을 다른 앱이 덮어써도 저장하지 않은 편집 내용이 유지됩니다
+• 저장하지 않은 편집이 없는 파일을 다른 앱이 바꾸면, 창에 새 내용이 바로 보이고 바뀐 부분이 잠시 강조됩니다. 저장하지 않은 편집 내용은 지금처럼 유지됩니다
 ```
 
 ---
@@ -311,10 +305,7 @@ TildeはMITライセンスのオープンソースです。
 
 **What's New in This Version**
 ```
-• リーダーモードで、Safariのように書類を翻訳できます。macOS 15以降が必要です
-• どのアプリからでも空の書類を開けるショートカットを設定できます
-• リーダーモードへの入り方にかかわらず、Escで終了できます
-• 開いているファイルをほかのアプリが書き換えても、保存していない編集内容が保たれます
+• 未保存の編集がないファイルをほかのアプリが変更すると、ウインドウに新しい内容がすぐに表示され、変更された部分が一時的にハイライトされます。未保存の編集内容はこれまでどおり保たれます
 ```
 
 ---
@@ -387,8 +378,5 @@ Tilde 基于 MIT 许可证开源。
 
 **What's New in This Version**
 ```
-• 在阅读模式中像 Safari 一样翻译文稿。需要 macOS 15 或更高版本
-• 可设置快捷键,从任何 App 打开空白文稿
-• 无论以何种方式进入阅读模式,都可以按 Esc 退出
-• 其他 App 写入已打开的文件时,未存储的编辑内容会保留
+• 其他 App 更改没有未存储编辑内容的已打开文件时,窗口会立即显示新内容,并短暂高亮更改的部分。未存储的编辑内容仍会保留
 ```
