@@ -222,7 +222,8 @@ struct TextEditorView: NSViewRepresentable {
             (scrollView.verticalRulerView as? LineNumberRulerView)?.rebuildLineIndex()
 
             if let previousText, let editor = textView as? EditorTextView {
-                editor.changeHighlight.show(ChangedLines.between(previousText, document.textStorage.string))
+                let newText = document.textStorage.string
+                editor.changeHighlight.show { ChangedLines.between(previousText, newText) }
             }
         }
 

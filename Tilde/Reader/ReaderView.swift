@@ -172,14 +172,14 @@ struct ReaderView: NSViewRepresentable {
             guard let textView else { return }
             let text = document.textStorage.string
             // The source changed under an open Reader (another app wrote the
-            // file, #32): compare the renderings to mark what changed. While
-            // translations show, the old rendering isn't the original text,
-            // so all of the new one is marked.
+            // file, #32): compare the renderings to mark what changed. When
+            // they can't be compared (translations showing, or a new size or
+            // base URL restyled everything), all of the new one is marked.
             let sourceChanged = renderedText != nil && renderedText != text
-                && fontSize == renderedSize && baseURL == renderedBaseURL
+            let comparable = fontSize == renderedSize && baseURL == renderedBaseURL && unitStates.isEmpty
             let previousRendering: ChangeSource? = !sourceChanged ? nil
-                : !unitStates.isEmpty ? .unknown
-                : textView.textStorage.map { .rendering(Self.comparableLines($0)) }
+                : !comparable ? .unknown
+                : textView.textStorage.map { .rendering(Rendered(NSAttributedString(attributedString: $0))) }
             renderedText = text
             renderedSize = fontSize
             renderedBaseURL = baseURL
@@ -303,27 +303,35 @@ struct ReaderView: NSViewRepresentable {
 
         /// What a new rendering is compared with.
         private enum ChangeSource {
-            case rendering([ChangedLines.Line])
+            case rendering(Rendered)
             /// Not comparable: mark all of the new rendering.
             case unknown
         }
 
+        /// An immutable copy of a rendering, read off the main thread.
+        nonisolated private struct Rendered: @unchecked Sendable {
+            let text: NSAttributedString
+            init(_ text: NSAttributedString) { self.text = text }
+        }
+
         private func showChanges(from previous: ChangeSource?, to rendered: NSAttributedString) {
-            let lines = previous.map { _ in Self.comparableLines(rendered) }
-            let changes: ChangedLines?
-            switch previous {
-            case .none: changes = nil
-            case let .rendering(old): changes = lines.flatMap { ChangedLines.between(oldLines: old, newLines: $0) }
-            case .unknown: changes = lines.flatMap(ChangedLines.everything)
+            guard let highlight = (textView as? ExitingTextView)?.changeHighlight else { return }
+            guard let previous else { return highlight.clear() }
+            let new = Rendered(NSAttributedString(attributedString: rendered))
+            highlight.show {
+                let lines = Self.comparableLines(new.text)
+                switch previous {
+                case let .rendering(old): return ChangedLines.between(oldLines: Self.comparableLines(old.text), newLines: lines)
+                case .unknown: return ChangedLines.everything(lines)
+                }
             }
-            (textView as? ExitingTextView)?.changeHighlight.show(changes)
         }
 
         /// Each rendered line, keyed so the key changes when what it shows
         /// does: its text, with each checkbox as ☐ or ☑ (the attachment
         /// character is the same either way), plus the fonts of its runs, so
         /// `plain` → `**plain**` or `#` → `##` counts as a change too.
-        private static func comparableLines(_ rendered: NSAttributedString) -> [ChangedLines.Line] {
+        nonisolated private static func comparableLines(_ rendered: NSAttributedString) -> [ChangedLines.Line] {
             let string = rendered.string as NSString
             var lines: [ChangedLines.Line] = []
             var start = 0
@@ -497,8 +505,8 @@ struct ReaderView: NSViewRepresentable {
                     replacement.addAttribute(key, value: value, range: whole)
                 }
             }
-            // The change marks' offsets wouldn't line up any more.
-            (textView as? ExitingTextView)?.changeHighlight.clear()
+            // A reload's marks move with the text (#32).
+            (textView as? ExitingTextView)?.changeHighlight.replaceCharacters(in: range, withLength: replacement.length)
             storage.replaceCharacters(in: range, with: replacement)
             return replacement.length - range.length
         }
@@ -527,11 +535,11 @@ struct ReaderView: NSViewRepresentable {
             guard !translated.isEmpty else { return }
             var anchor = scrollAnchor()
             let anchorIndex = anchor?.index ?? 0
-            (textView as? ExitingTextView)?.changeHighlight.clear()
             storage.beginEditing()
             // Back to front, so the ranges still ahead keep their offsets.
             for item in translated.reversed() {
                 guard let original = unitOriginals[item.id] else { continue }
+                (textView as? ExitingTextView)?.changeHighlight.replaceCharacters(in: item.range, withLength: original.length)
                 storage.replaceCharacters(in: item.range, with: original)
                 if NSMaxRange(item.range) <= anchorIndex {
                     anchor?.index += original.length - item.range.length
@@ -620,7 +628,9 @@ struct ReaderView: NSViewRepresentable {
             let rebuilt = makeRenderer(fontSize: renderedSize, baseURL: renderedBaseURL)
                 .metadataHeader(header.metadata, followedByBody: header.bodyFollows)
             let origin = textView?.enclosingScrollView?.contentView.bounds.origin
-            (textView as? ExitingTextView)?.changeHighlight.clear()
+            (textView as? ExitingTextView)?.changeHighlight.replaceCharacters(
+                in: NSRange(location: 0, length: header.length), withLength: rebuilt.length
+            )
             storage.replaceCharacters(in: NSRange(location: 0, length: header.length), with: rebuilt)
             installedHeader?.length = rebuilt.length
             if let origin, let scrollView = textView?.enclosingScrollView {
@@ -744,7 +754,11 @@ struct ReaderView: NSViewRepresentable {
                 let layoutManager,
                 let storage = textStorage,
                 storage.length > 0
-            else { return }
+            else {
+                // Another app emptied the file: still mark where the text was.
+                drawChangeHighlight(in: rect)
+                return
+            }
 
             EditorTheme.codeBackgroundColor.setFill()
             let origin = textContainerOrigin
@@ -800,7 +814,11 @@ struct ReaderView: NSViewRepresentable {
                     return rects
                 },
                 caret: { offset in
-                    guard length > 0 else { return nil }
+                    // Emptied by another app: mark where the text began.
+                    guard length > 0 else {
+                        let height = layoutManager.defaultLineHeight(for: self.font ?? .systemFont(ofSize: NSFont.systemFontSize))
+                        return NSRect(x: origin.x, y: origin.y, width: 0, height: height)
+                    }
                     // At the end, the caret follows the last character.
                     let atEnd = offset >= length
                     let glyph = layoutManager.glyphIndexForCharacter(at: min(offset, length - 1))

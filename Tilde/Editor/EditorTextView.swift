@@ -173,7 +173,17 @@ final class EditorTextView: NSTextView {
             let contentManager = layoutManager.textContentManager,
             let textStorage,
             textStorage.length > 0
-        else { return }
+        else {
+            // Another app emptied the file: still mark where the text was.
+            if changeHighlight.isActive, let layoutManager = textLayoutManager {
+                drawChangeHighlight(
+                    viewport: layoutManager.documentRange,
+                    columnX: textContainerOrigin.x,
+                    columnWidth: max(0, bounds.width - textContainerInset.width * 2)
+                )
+            }
+            return
+        }
 
         // The band spans from the (possibly shifted) text origin on the left
         // to the mirrored margin on the right; total side margins stay
@@ -265,6 +275,11 @@ final class EditorTextView: NSTextView {
                 ) { _, frame, _, _ in
                     caret = frame.offsetBy(dx: origin.x, dy: origin.y)
                     return false
+                }
+                // An empty text may lay out no line to ask: use its first.
+                if caret == nil, offset == 0 {
+                    let height = NSLayoutManager().defaultLineHeight(for: self.font ?? .systemFont(ofSize: NSFont.systemFontSize))
+                    caret = NSRect(x: origin.x, y: origin.y, width: 0, height: height)
                 }
                 return caret
             }

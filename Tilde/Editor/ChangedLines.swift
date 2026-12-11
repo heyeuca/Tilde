@@ -26,6 +26,60 @@ nonisolated struct ChangedLines: Equatable {
 
     var isEmpty: Bool { changed.isEmpty && removedLines.isEmpty && removedText.isEmpty }
 
+    /// The same marks after `range` of the text was replaced by `length`
+    /// characters (Reader swapping a paragraph for its translation): marks
+    /// after it move, and marks touching it cover the whole replacement,
+    /// so what changed stays marked in its new wording.
+    func replacing(_ range: NSRange, withLength length: Int) -> ChangedLines {
+        let delta = length - range.length
+        let replacement = NSRange(location: range.location, length: length)
+        func touches(_ mark: NSRange) -> Bool {
+            mark.location < NSMaxRange(range) && NSMaxRange(mark) > range.location
+                || mark.length == 0 && mark.location > range.location && mark.location < NSMaxRange(range)
+        }
+        func moved(_ offset: Int) -> Int {
+            if offset >= NSMaxRange(range), offset > range.location { return offset + delta }
+            return min(offset, NSMaxRange(replacement))
+        }
+        var result = ChangedLines()
+        var coversReplacement = false
+        for mark in changed {
+            if touches(mark) {
+                // The part outside the replaced range stays marked too.
+                let start = min(mark.location, range.location)
+                let end = max(NSMaxRange(mark) + delta, NSMaxRange(replacement))
+                if length > 0 || start < range.location || end > NSMaxRange(replacement) {
+                    result.changed.append(NSRange(location: start, length: end - start))
+                }
+                coversReplacement = true
+            } else {
+                result.changed.append(NSRange(location: moved(mark.location), length: mark.length))
+            }
+        }
+        // Overlapping marks merged into one, in text order.
+        result.changed.sort { $0.location < $1.location }
+        var merged: [NSRange] = []
+        for mark in result.changed {
+            if let last = merged.last, mark.location <= NSMaxRange(last) {
+                merged[merged.count - 1] = NSUnionRange(last, mark)
+            } else {
+                merged.append(mark)
+            }
+        }
+        result.changed = merged
+        for offset in removedText {
+            let inside = offset > range.location && offset < NSMaxRange(range)
+            if inside, length > 0 {
+                if !coversReplacement { result.changed.append(replacement); coversReplacement = true }
+            } else {
+                result.removedText.append(moved(offset))
+            }
+        }
+        result.changed.sort { $0.location < $1.location }
+        result.removedLines = removedLines.map(moved)
+        return result
+    }
+
     /// A line, compared by `key` (its text, or for Reader its text plus
     /// fonts) and marked by `text`.
     struct Line: Equatable {

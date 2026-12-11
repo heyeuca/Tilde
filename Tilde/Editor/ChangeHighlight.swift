@@ -32,8 +32,50 @@ final class ChangeHighlight {
 
     var isActive: Bool { lines != nil }
 
+    /// Bumped by every show and clear, so a comparison still running for
+    /// an older text is dropped when it finishes.
+    private var generation = 0
+    /// Replacements made while a comparison was running, applied to its
+    /// result when it lands.
+    private var pendingReplacements: [(range: NSRange, length: Int)] = []
+    private var isComparing = false
+
+    /// Compares off the main thread (a long file can take tens of
+    /// milliseconds), then shows the marks unless the text changed in
+    /// the meantime. Replacements reported meanwhile are applied first.
+    func show(computing compare: @escaping @Sendable () -> ChangedLines?) {
+        clear()
+        let token = generation
+        isComparing = true
+        Task { @MainActor [weak self] in
+            let lines = await Task.detached(priority: .userInitiated) { compare() }.value
+            guard let self, self.generation == token else { return }
+            let adjusted = self.pendingReplacements.reduce(lines) { lines, edit in
+                lines?.replacing(edit.range, withLength: edit.length)
+            }
+            self.present(adjusted)
+        }
+    }
+
     func show(_ lines: ChangedLines?) {
         clear()
+        present(lines)
+    }
+
+    /// Keeps the marks in place when `range` of the text is replaced by
+    /// `length` characters.
+    func replaceCharacters(in range: NSRange, withLength length: Int) {
+        if let lines {
+            self.lines = lines.replacing(range, withLength: length)
+            view?.needsDisplay = true
+        } else if isComparing {
+            pendingReplacements.append((range, length))
+        }
+    }
+
+    private func present(_ lines: ChangedLines?) {
+        pendingReplacements = []
+        isComparing = false
         guard let lines, !lines.isEmpty else { return }
         self.lines = lines
         strength = 1
@@ -53,6 +95,9 @@ final class ChangeHighlight {
     }
 
     func clear() {
+        generation += 1
+        pendingReplacements = []
+        isComparing = false
         timer?.invalidate()
         timer = nil
         guard lines != nil else { return }
