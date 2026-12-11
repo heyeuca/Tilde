@@ -159,6 +159,7 @@ nonisolated struct ChangedLines: Equatable {
             // became, then compare each pair character by character.
             let oldTexts = oldMiddle[hunk.old].map(\.text)
             let newTexts = newMiddle[hunk.new].map(\.text)
+            var paired = ChangedLines()
             var removedBefore = false
             for step in pairLines(oldTexts, newTexts, budget: &budget) {
                 switch step {
@@ -166,23 +167,71 @@ nonisolated struct ChangedLines: Equatable {
                     removedBefore = true
                 case let .added(index):
                     removedBefore = false
-                    markLines(newFirst + index ..< newFirst + index + 1, in: &result)
+                    markLines(newFirst + index ..< newFirst + index + 1, in: &paired)
                 case let .paired(oldIndex, index):
-                    if removedBefore { result.removedLines.append(startOfLine(newFirst + index)) }
+                    if removedBefore { paired.removedLines.append(startOfLine(newFirst + index)) }
                     removedBefore = false
                     let line = newFirst + index
                     if let characters = characterChanges(from: oldTexts[oldIndex], to: newTexts[index], budget: &budget),
                        !characters.isEmpty {
-                        result.changed += characters.changed.map { NSRange(location: $0.location + lineStarts[line], length: $0.length) }
-                        result.removedText += characters.removedText.map { $0 + lineStarts[line] }
+                        paired.changed += characters.changed.map { NSRange(location: $0.location + lineStarts[line], length: $0.length) }
+                        paired.removedText += characters.removedText.map { $0 + lineStarts[line] }
                     } else {
                         // Too different to align, or the same text keyed
                         // apart (Reader: only the fonts changed).
-                        markLines(line ..< line + 1, in: &result)
+                        markLines(line ..< line + 1, in: &paired)
                     }
                 }
             }
-            if removedBefore { result.removedLines.append(startOfLine(hunk.new.upperBound + prefix)) }
+            if removedBefore { paired.removedLines.append(startOfLine(hunk.new.upperBound + prefix)) }
+
+            // When lines were split or joined (Reader: a paragraph gains a
+            // blank line), pairing marks text that only moved to another
+            // line. Comparing the group as one text may mark less; keep
+            // whichever marks fewer characters.
+            if hunk.old.count != hunk.new.count,
+               let joined = joinedChanges(oldTexts, newTexts, at: lineStarts[newFirst], budget: &budget),
+               joined.markedLength < paired.markedLength {
+                result.changed += joined.changed
+                result.removedText += joined.removedText
+                result.removedLines += joined.removedLines
+            } else {
+                result.changed += paired.changed
+                result.removedText += paired.removedText
+                result.removedLines += paired.removedLines
+            }
+        }
+        result.removedLines.sort()
+        return result.isEmpty ? nil : result
+    }
+
+    /// How many characters the marks fill.
+    var markedLength: Int { changed.reduce(0) { $0 + $1.length } }
+
+    /// A group of lines compared as one text, offsets from `start`. Marks
+    /// are split at line breaks, so none paints to the end of a line; a
+    /// mark that was only a line break marks the start of the next line.
+    static func joinedChanges(_ old: [String], _ new: [String], at start: Int, budget: inout Int) -> ChangedLines? {
+        let newText = new.joined(separator: "\n") as NSString
+        guard let characters = characterChanges(from: old.joined(separator: "\n"), to: newText as String, budget: &budget)
+        else { return nil }
+        var result = ChangedLines()
+        result.removedText = characters.removedText.map { $0 + start }
+        for range in characters.changed {
+            // Only line breaks added: nothing to fill, so mark each new line.
+            let onlyBreaks = newText.substring(with: range).allSatisfy { $0 == "\n" }
+            var location = range.location
+            while location < NSMaxRange(range) {
+                let rest = NSRange(location: location, length: NSMaxRange(range) - location)
+                let newline = newText.range(of: "\n", options: .literal, range: rest)
+                let end = newline.location == NSNotFound ? NSMaxRange(range) : newline.location
+                if end > location {
+                    result.changed.append(NSRange(location: location + start, length: end - location))
+                } else if onlyBreaks {
+                    result.removedLines.append(end + 1 + start)
+                }
+                location = end + 1
+            }
         }
         return result.isEmpty ? nil : result
     }

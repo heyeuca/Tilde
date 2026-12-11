@@ -227,7 +227,10 @@ Three kinds of code say otherwise, each for a reason the compiler can check
     diff capped at 500 edits, so a reordered file gives up in
     milliseconds). In each group of replaced lines, old and new lines are
     paired by likeness, and each pair is compared character by character:
-    a one-word edit marks the word. Unchanged runs of two characters or
+    a one-word edit marks the word. When the group gained or lost lines
+    (in Reader, a paragraph split by a new blank line), it is also
+    compared as one text, and whichever marks fewer characters wins, so
+    text that only moved to the next line isn't marked. Unchanged runs of two characters or
     fewer between changes join them, so a rewritten word reads as one.
   - Added lines are marked without their `\n`; removed text inside a line
     is a thin vertical mark, removed lines (and added or emptied blank

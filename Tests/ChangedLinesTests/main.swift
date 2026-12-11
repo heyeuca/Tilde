@@ -105,6 +105,18 @@ do {
 expect(changedText("a\nb\n", "a\nb\nc\nd\n") == ["c", "d"], "added lines are marked one by one, without their newlines")
 
 
+
+do {
+    // Reader: soft breaks join lines into one paragraph, so an added
+    // blank line splits it. Only the new words are marked.
+    let old = "first line second line third line fourth line"
+    let new = "first line second line new line from the agent\nthird line fourth line appended at the end"
+    let marked = changedText(old, new)
+    expect(!marked.contains { $0.contains("third") }, "text moved to the next line by a split isn't marked")
+    expect(marked.joined().contains("from the agent") && marked.joined().contains("appended at the end"),
+           "the words added around a split are marked")
+}
+
 // MARK: - Blank lines
 
 do {
