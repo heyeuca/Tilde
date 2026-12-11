@@ -29,6 +29,9 @@ final class EditorTextView: NSTextView {
     /// Markdown documents; see EditorTextView+MarkdownEditing.swift.
     var formatsMarkdown = false
 
+    /// Lines another app just changed, drawn behind the text (#32).
+    private(set) lazy var changeHighlight = ChangeHighlight(view: self)
+
     /// Trackpad pinch changes the shared font size (#4).
     private let pinchFontSize = PinchFontSizeTracker()
     override func magnify(with event: NSEvent) { pinchFontSize.handle(event) }
@@ -203,6 +206,8 @@ final class EditorTextView: NSTextView {
         let viewport = layoutManager.textViewportLayoutController.viewportRange
             ?? layoutManager.documentRange
         let maxY = rect.maxY
+        let collectsChanges = changeHighlight.isActive
+        var changeFragments: [ChangeHighlight.Fragment] = []
 
         layoutManager.enumerateTextLayoutFragments(from: viewport.location, options: [.ensuresLayout]) { fragment in
             let frame = fragment.layoutFragmentFrame
@@ -212,6 +217,22 @@ final class EditorTextView: NSTextView {
                 from: contentManager.documentRange.location,
                 to: fragment.rangeInElement.location
             )
+            if collectsChanges {
+                let end = contentManager.offset(
+                    from: contentManager.documentRange.location,
+                    to: fragment.rangeInElement.endLocation
+                )
+                // The last paragraph of a text ending in a newline also
+                // holds the caret's empty extra line; the band stops above it.
+                var lines = fragment.textLineFragments
+                if lines.count > 1, lines.last?.characterRange.length == 0 { lines.removeLast() }
+                var band = frame
+                if let bottom = lines.last?.typographicBounds.maxY { band.size.height = min(frame.height, bottom) }
+                changeFragments.append(ChangeHighlight.Fragment(
+                    characters: NSRange(location: offset, length: max(0, end - offset)),
+                    rect: band.offsetBy(dx: 0, dy: inset.height)
+                ))
+            }
             let isCode = offset < textStorage.length
                 && textStorage.attribute(EditorTheme.codeBlockMarker, at: offset, effectiveRange: nil) != nil
 
@@ -223,5 +244,14 @@ final class EditorTextView: NSTextView {
             return true
         }
         flush()
+
+        if collectsChanges {
+            changeHighlight.draw(
+                changeFragments,
+                x: originX,
+                width: max(0, bounds.width - inset.width * 2),
+                textLength: textStorage.length
+            )
+        }
     }
 }

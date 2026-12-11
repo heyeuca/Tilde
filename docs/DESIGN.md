@@ -217,6 +217,17 @@ Three kinds of code say otherwise, each for a reason the compiler can check
   text postpones the check. Like Revert To, the revert clears undo; the
   view stays near where it was, and keeping it exactly (and the caret) is
   left for a follow-up.
+- The lines a reload changed are marked, then fade (#32,
+  `ChangedLines.swift`, `ChangeHighlight.swift`). The editor compares the
+  outgoing storage's text with the new one when `attach` swaps documents
+  (so Revert To is marked too); Reader compares the old and new
+  renderings, checkboxes as ☐ / ☑ so ticking one counts. Whole lines are
+  compared after trimming the shared start and end; a rewrite of more than
+  half the lines, or a text over 1 M characters, isn't marked. The band is
+  drawn in `drawBackground(in:)` from the visible fragments only, so the
+  text, its attributes and undo are untouched; a removal is a thin line.
+  It holds 1.5 s and fades over 1.5 s (Reduce Motion: 3 s, no fade), and
+  typing clears it.
 - Markdown-ness for styling/Reader follows the LIVE file URL
   (`TextDocument.isMarkdown(openedAsMarkdown:fileURL:)`): the current
   extension wins, so Save As between `.md` and `.txt`/`.json` switches

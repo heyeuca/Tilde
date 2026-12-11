@@ -140,6 +140,15 @@ sandboxed Debug build; re-check on a release build.
       composition isn't lost (UNVERIFIED)
 - [ ] An agent (Claude Code, Codex) rewriting `PLAN.md` while it's open in
       Reader (UNVERIFIED)
+- [ ] Changed and added lines get a yellow band for ~1.5 s that fades
+      over ~1.5 s; removed lines leave a thin line where they were. Same
+      in Reader, where ticking a checkbox counts as a change
+- [ ] Typing while the band shows removes it at once
+- [ ] Replacing most of the file (more than half the lines): no band
+- [ ] Reduce Motion on: the band holds ~3 s and disappears without fading
+      (UNVERIFIED)
+- [ ] Dark mode: the band and the removal line are visible but quiet
+      (UNVERIFIED)
 - [ ] A 400-line file scrolled to ~60 %: after a reload the editor stays
       near the same spot and Reader moves a little (0.60 → 0.54), neither
       jumps to the top. Where the caret lands is UNVERIFIED; keeping the

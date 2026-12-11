@@ -39,6 +39,10 @@ build_and_run DocumentTests \
     Tilde/Document/NSDocument+ExternalReload.swift \
     Tests/DocumentTests/main.swift || status=1
 
+build_and_run ChangedLinesTests \
+    Tilde/Editor/ChangedLines.swift \
+    Tests/ChangedLinesTests/main.swift || status=1
+
 build_and_run LineIndexTests \
     Tilde/Editor/LineIndex.swift \
     Tests/LineIndexTests/main.swift || status=1
