@@ -27,31 +27,87 @@ expect(ChangedLines.between("a\nb\n", "a\nb\n") == nil, "no change marks nothing
 expect(changedText("a\nb\n", "a\nb\nc\n") == ["c"], "an appended line is marked")
 expect(changedText("a\nb", "a\nb\nc") == ["c"], "an appended line without a final newline")
 expect(changedText("a\nb\n", "x\na\nb\n") == ["x"], "a prepended line is marked")
-expect(changedText("a\nb\nc\n", "a\nB\nc\n") == ["B"], "a changed line is marked whole")
-expect(changedText("a\nb\nc\nd\n", "a\nB\nC\nd\n") == ["B\nC"], "consecutive changes are one run")
+expect(changedText("a\nb\nc\n", "a\nB\nc\n") == ["B"], "a changed one-letter line")
+expect(changedText("a\nb\nc\nd\n", "a\nB\nC\nd\n") == ["B", "C"], "changes on consecutive lines stay apart")
 expect(changedText("a\nb\nc\nd\ne\n", "A\nb\nc\nd\nE\n") == ["A", "E"], "separate changes are separate runs")
 expect(changedText("a\n\nc\n", "a\nx\n\nc\n") == ["x"], "empty lines align")
 
 do {
     let lines = ChangedLines.between("a\nb\nc\n", "a\nc\n")
     expect(lines?.changed.isEmpty == true, "a removed line marks no text")
-    expect(lines?.deletedAt == [2], "a removed line marks where it was")
+    expect(lines?.removedLines == [2], "a removed line marks where it was")
 }
 do {
     let new = "a\nb\n"
     let lines = ChangedLines.between("a\nb\nc\nd\n", new)
-    expect(lines?.deletedAt == [(new as NSString).length], "lines removed at the end mark the end")
+    expect(lines?.removedLines == [(new as NSString).length], "lines removed at the end mark the end")
 }
 do {
     let lines = ChangedLines.between("a\nb\nc\n", "a\nB\n")
     expect(lines?.changed.count == 1, "a replacement marks the new line")
-    expect(lines?.deletedAt.isEmpty == true, "a replacement has no separate removal mark")
+    expect(lines?.removedLines.isEmpty == true && lines?.removedText.isEmpty == true, "a replacement has no separate removal mark")
 }
+
+
+// MARK: - Within a line
+
+expect(changedText("the quick fox\n", "the slow fox\n") == ["slow"], "a replaced word is marked, not its line")
+expect(changedText("Some plain words.", "Some **plain** words.") == ["**", "**"], "added markers are marked")
+expect(changedText("- [ ] Measure", "- [x] Measure") == ["x"], "a ticked box marks the x")
+expect(changedText("a11\n", "changed\n") == ["changed"], "letters kept by chance join the change")
+do {
+    let lines = ChangedLines.between("hello brave world", "hello world")
+    expect(lines?.changed.isEmpty == true, "a removed word marks no text")
+    expect(lines?.removedText == [6], "a removed word marks where it was")
+}
+do {
+    let new = "a😃b"
+    let ranges = ChangedLines.between("a😀b", new)?.changed ?? []
+    expect(ranges == [NSRange(location: 1, length: 2)], "an emoji is marked whole, not half a surrogate pair")
+}
+expect(changedText("안녕하세요 세계", "안녕하세요 우주") == ["우주"], "Korean words are compared by syllable")
+
+
+// MARK: - Groups of replaced lines
+
+do {
+    // Ten long lines (~12,000 characters each) all replaced: the work
+    // budget runs out and the lines are marked whole, quickly.
+    var seed: UInt64 = 1
+    func words(_ count: Int) -> String {
+        let vocabulary = ["the", "agent", "writes", "plan", "file", "reader", "quick", "slow", "note", "line"]
+        return (0 ..< count).map { _ in
+            seed = seed &* 6364136223846793005 &+ 1442695040888963407
+            return vocabulary[Int(seed >> 33) % vocabulary.count]
+        }.joined(separator: " ")
+    }
+    let old = (0 ..< 10).map { _ in words(2000) }.joined(separator: "\n")
+    let new = (0 ..< 10).map { _ in words(2000) }.joined(separator: "\n")
+    let start = Date()
+    let lines = ChangedLines.between("head\n" + old + "\ntail", "head\n" + new + "\ntail")
+    expect(Date().timeIntervalSince(start) < 0.2, "long replaced lines compare within the work budget")
+    expect(lines?.changed.isEmpty == false, "long replaced lines are still marked")
+}
+
+expect(changedText("- Implement the quick reload\nThe brave new world.\n",
+                   "- Implement the slow reload\n- Highlight changes\nThe new world.\n")
+       == ["slow", "- Highlight changes"],
+       "an added line between two edited ones is marked alone")
+do {
+    let old = "keep\nThe brave new world.\nA line that goes away.\nLast line.\n"
+    let new = "keep\nThe new world.\nLast line.\n"
+    let lines = ChangedLines.between(old, new)
+    expect(lines?.changed.isEmpty == true, "an edit and a removed line mark no text")
+    expect(lines?.removedText == [9], "the removed word is marked in its line")
+    expect(lines?.removedLines == [(new as NSString).range(of: "Last").location],
+           "the removed line is marked between lines, not inside one")
+}
+expect(changedText("a\nb\n", "a\nb\nc\nd\n") == ["c", "d"], "added lines are marked one by one, without their newlines")
 
 do {
     let new = "한글\n줄 하나 더\n😀 emoji\n"
     let ranges = ChangedLines.between("한글\n", new)?.changed ?? []
-    expect(ranges.map { (new as NSString).substring(with: $0) } == ["줄 하나 더\n😀 emoji"],
+    expect(ranges.map { (new as NSString).substring(with: $0) } == ["줄 하나 더", "😀 emoji"],
            "ranges are UTF-16 in the new text")
 }
 
@@ -93,7 +149,7 @@ do {
     let big = (1...8000).map { "x\($0)" }
     let new = big.prefix(20).joined(separator: "\n")
     let lines = ChangedLines.between(big.joined(separator: "\n"), new)
-    expect(lines?.deletedAt == [(new as NSString).length], "a large removal still marks where it was")
+    expect(lines?.removedLines == [(new as NSString).length], "a large removal still marks where it was")
 }
 
 print("\n\(passed) passed, \(failed) failed")

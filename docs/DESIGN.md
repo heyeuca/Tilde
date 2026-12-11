@@ -217,20 +217,28 @@ Three kinds of code say otherwise, each for a reason the compiler can check
   text postpones the check. Like Revert To, the revert clears undo; the
   view stays near where it was, and keeping it exactly (and the caret) is
   left for a follow-up.
-- The lines a reload changed are marked, then fade (#32,
-  `ChangedLines.swift`, `ChangeHighlight.swift`). The editor compares the
-  outgoing storage's text with the new one when `attach` swaps documents
-  (so Revert To is marked too); Reader compares the old and new
-  renderings line by line, keyed by text plus each run's font (so bold or
-  a heading level counts) with checkboxes as ☐ / ☑. Whole lines are
-  compared after trimming the shared start and end, with Myers' diff
-  capped at 500 edits so a reordered file gives up in milliseconds; past
-  that, a rewrite of more than half the lines, or a text over 1 M
-  characters, isn't marked. The band is
-  drawn in `drawBackground(in:)` from the visible fragments only, so the
-  text, its attributes and undo are untouched; a removal is a thin line.
-  It holds 1.5 s and fades over 1.5 s (Reduce Motion: 3 s, no fade), and
-  typing clears it.
+- What a reload changed is marked, then fades (#32, `ChangedLines.swift`,
+  `ChangeHighlight.swift`). The editor compares the outgoing storage's
+  text with the new one when `attach` swaps documents (so Revert To is
+  marked too); Reader compares the old and new renderings line by line,
+  keyed by text plus each run's font (so bold or a heading level counts)
+  with checkboxes as ☐ / ☑.
+  - Lines are aligned first (shared start and end trimmed, then Myers'
+    diff capped at 500 edits, so a reordered file gives up in
+    milliseconds). In each group of replaced lines, old and new lines are
+    paired by likeness, and each pair is compared character by character:
+    a one-word edit marks the word. Unchanged runs of two characters or
+    fewer between changes join them, so a rewritten word reads as one.
+  - Added lines are marked without their `\n`; removed text inside a line
+    is a thin vertical mark, removed lines a thin line across the column.
+  - All diffs of one reload share a work budget (about 30 ms at worst);
+    what's left when it runs out is marked whole. A rewrite of more than
+    half the lines, or a text over 1 M characters, isn't marked.
+  - Marks are drawn in `drawBackground(in:)` for the visible characters
+    only (TextKit 2 segments in the editor, TextKit 1 enclosing rects in
+    Reader), so the text, its attributes and undo are untouched. They hold
+    1.5 s and fade over 1.5 s (Reduce Motion: 3 s, no fade); typing clears
+    them.
 - Markdown-ness for styling/Reader follows the LIVE file URL
   (`TextDocument.isMarkdown(openedAsMarkdown:fileURL:)`): the current
   extension wins, so Save As between `.md` and `.txt`/`.json` switches

@@ -5,9 +5,9 @@
 
 import AppKit
 
-/// The band behind lines another app just changed, fading out (#32).
+/// A mark on the text another app just changed, fading out (#32).
 ///
-/// A reload replaces the text without warning; the band says where. It
+/// A reload replaces the text without warning; the mark says where. It
 /// holds for `hold`, then fades over `fade`, and is gone at once when the
 /// user types or another reload arrives. With Reduce Motion on it holds
 /// longer and disappears without fading. The text view draws it from its
@@ -81,59 +81,47 @@ final class ChangeHighlight {
 
     // MARK: - Drawing
 
-    /// One laid-out line or paragraph: its characters, and its rectangle
-    /// in the view's coordinates.
-    struct Fragment {
-        var characters: NSRange
-        var rect: NSRect
+    /// How a text view locates characters, in its own coordinates.
+    struct Geometry {
+        /// The characters on screen; marks elsewhere aren't drawn.
+        var visible: NSRange
+        /// Rectangles covering a range of characters, line by line.
+        var rects: (NSRange) -> [NSRect]
+        /// A caret-like rectangle at an offset: its x, and its line's top
+        /// and height.
+        var caret: (Int) -> NSRect?
     }
 
-    /// Fills one band across `x ..< x + width` for each run of `fragments`
-    /// (visible, in order) that holds changed lines, and a thin mark where
-    /// lines were removed.
-    func draw(_ fragments: [Fragment], x: CGFloat, width: CGFloat, textLength: Int) {
-        guard let lines, strength > 0, !fragments.isEmpty else { return }
-
-        func isChanged(_ fragment: Fragment) -> Bool {
-            let start = fragment.characters.location
-            let end = NSMaxRange(fragment.characters)
-            // A run ends before its last line's `\n`, so the next line's
-            // fragment, which starts after it, isn't included.
-            return lines.changed.contains { $0.location < max(end, start + 1) && NSMaxRange($0) >= start }
+    /// Fills the changed characters, and draws a thin mark where text or
+    /// whole lines were removed (vertical in a line, horizontal across the
+    /// text column between lines).
+    func draw(_ geometry: Geometry, columnX: CGFloat, columnWidth: CGFloat) {
+        guard let lines, strength > 0 else { return }
+        let visible = geometry.visible
+        func isVisible(_ range: NSRange) -> Bool {
+            range.location <= NSMaxRange(visible) && NSMaxRange(range) >= visible.location
         }
 
-        NSColor.systemYellow.withAlphaComponent(0.28 * strength).setFill()
-        var union = CGRect.null
-        func flush() {
-            guard !union.isNull else { return }
-            NSRect(x: x, y: union.minY, width: width, height: union.height).fill(using: .sourceOver)
-            union = .null
-        }
-        for fragment in fragments {
-            if isChanged(fragment) {
-                union = union.union(fragment.rect)
-            } else {
-                flush()
+        NSColor.systemYellow.withAlphaComponent(0.4 * strength).setFill()
+        for range in lines.changed {
+            let shown = NSIntersectionRange(range, visible)
+            guard shown.length > 0 else { continue }
+            for rect in geometry.rects(shown) {
+                NSBezierPath(roundedRect: rect, xRadius: 2, yRadius: 2).fill()
             }
         }
-        flush()
 
-        guard !lines.deletedAt.isEmpty else { return }
-        NSColor.systemYellow.withAlphaComponent(0.85 * strength).setFill()
+        NSColor.systemYellow.withAlphaComponent(0.9 * strength).setFill()
         let thickness: CGFloat = 2
-        for offset in lines.deletedAt {
-            let y: CGFloat
-            if let next = fragments.first(where: {
-                $0.characters.location <= offset && offset < NSMaxRange($0.characters)
-            }) {
-                y = next.rect.minY
-            } else if offset >= textLength, let last = fragments.last,
-                      NSMaxRange(last.characters) >= textLength {
-                y = last.rect.maxY
-            } else {
-                continue
-            }
-            NSRect(x: x, y: y - thickness / 2, width: width, height: thickness).fill(using: .sourceOver)
+        for offset in lines.removedText where isVisible(NSRange(location: offset, length: 0)) {
+            guard let caret = geometry.caret(offset) else { continue }
+            NSRect(x: caret.minX - thickness / 2, y: caret.minY, width: thickness, height: caret.height)
+                .fill(using: .sourceOver)
+        }
+        for offset in lines.removedLines where isVisible(NSRange(location: offset, length: 0)) {
+            guard let caret = geometry.caret(offset) else { continue }
+            NSRect(x: columnX, y: caret.minY - thickness / 2, width: columnWidth, height: thickness)
+                .fill(using: .sourceOver)
         }
     }
 }

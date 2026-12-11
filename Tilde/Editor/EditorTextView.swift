@@ -206,8 +206,6 @@ final class EditorTextView: NSTextView {
         let viewport = layoutManager.textViewportLayoutController.viewportRange
             ?? layoutManager.documentRange
         let maxY = rect.maxY
-        let collectsChanges = changeHighlight.isActive
-        var changeFragments: [ChangeHighlight.Fragment] = []
 
         layoutManager.enumerateTextLayoutFragments(from: viewport.location, options: [.ensuresLayout]) { fragment in
             let frame = fragment.layoutFragmentFrame
@@ -217,22 +215,6 @@ final class EditorTextView: NSTextView {
                 from: contentManager.documentRange.location,
                 to: fragment.rangeInElement.location
             )
-            if collectsChanges {
-                let end = contentManager.offset(
-                    from: contentManager.documentRange.location,
-                    to: fragment.rangeInElement.endLocation
-                )
-                // The last paragraph of a text ending in a newline also
-                // holds the caret's empty extra line; the band stops above it.
-                var lines = fragment.textLineFragments
-                if lines.count > 1, lines.last?.characterRange.length == 0 { lines.removeLast() }
-                var band = frame
-                if let bottom = lines.last?.typographicBounds.maxY { band.size.height = min(frame.height, bottom) }
-                changeFragments.append(ChangeHighlight.Fragment(
-                    characters: NSRange(location: offset, length: max(0, end - offset)),
-                    rect: band.offsetBy(dx: 0, dy: inset.height)
-                ))
-            }
             let isCode = offset < textStorage.length
                 && textStorage.attribute(EditorTheme.codeBlockMarker, at: offset, effectiveRange: nil) != nil
 
@@ -245,13 +227,48 @@ final class EditorTextView: NSTextView {
         }
         flush()
 
-        if collectsChanges {
-            changeHighlight.draw(
-                changeFragments,
-                x: originX,
-                width: max(0, bounds.width - inset.width * 2),
-                textLength: textStorage.length
-            )
+        if changeHighlight.isActive {
+            drawChangeHighlight(viewport: viewport, columnX: originX, columnWidth: max(0, bounds.width - inset.width * 2))
         }
+    }
+
+    /// The marks on text another app just changed (#32), over the visible
+    /// characters only.
+    private func drawChangeHighlight(viewport: NSTextRange, columnX: CGFloat, columnWidth: CGFloat) {
+        guard let layoutManager = textLayoutManager, let contentManager = layoutManager.textContentManager else { return }
+        let documentStart = contentManager.documentRange.location
+        let origin = textContainerOrigin
+        func location(_ offset: Int) -> NSTextLocation? {
+            contentManager.location(documentStart, offsetBy: offset)
+        }
+        let start = contentManager.offset(from: documentStart, to: viewport.location)
+        let end = contentManager.offset(from: documentStart, to: viewport.endLocation)
+
+        let geometry = ChangeHighlight.Geometry(
+            visible: NSRange(location: start, length: max(0, end - start)),
+            rects: { range in
+                guard let from = location(range.location), let to = location(NSMaxRange(range)),
+                      let textRange = NSTextRange(location: from, end: to)
+                else { return [] }
+                var rects: [NSRect] = []
+                layoutManager.enumerateTextSegments(in: textRange, type: .highlight, options: []) { _, frame, _, _ in
+                    if frame.width > 0 { rects.append(frame.offsetBy(dx: origin.x, dy: origin.y)) }
+                    return true
+                }
+                return rects
+            },
+            caret: { offset in
+                guard let at = location(offset) else { return nil }
+                var caret: NSRect?
+                layoutManager.enumerateTextSegments(
+                    in: NSTextRange(location: at), type: .selection, options: [.rangeNotRequired]
+                ) { _, frame, _, _ in
+                    caret = frame.offsetBy(dx: origin.x, dy: origin.y)
+                    return false
+                }
+                return caret
+            }
+        )
+        changeHighlight.draw(geometry, columnX: columnX, columnWidth: columnWidth)
     }
 }

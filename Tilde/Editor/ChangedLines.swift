@@ -5,60 +5,75 @@
 
 import Foundation
 
-/// Which lines of a text changed since an earlier version, for the
-/// highlight shown after another app rewrites the file (#32).
+/// What changed in a text since an earlier version, down to the
+/// characters, for the highlight shown after another app rewrites the
+/// file (#32).
 ///
-/// Lines are compared whole: a line that changed by one character is
-/// marked like a new one. Ranges are UTF-16, in the new text.
+/// Lines are aligned first; each group of lines that was replaced is then
+/// compared character by character, so a one-word edit marks that word,
+/// not its line. All offsets are UTF-16, in the new text.
 nonisolated struct ChangedLines: Equatable {
-    /// Runs of consecutive changed or added lines, each from the start of
-    /// its first line to the end of its last (the final `\n` excluded).
+    /// Characters added or changed. New lines are one range each run.
     var changed: [NSRange] = []
-    /// Where lines were removed with nothing added in their place: the
-    /// start of the line that now follows them, or the text's length when
-    /// they were at the end.
-    var deletedAt: [Int] = []
+    /// Where whole lines were removed with nothing added in their place:
+    /// the start of the line that now follows them, or the text's length
+    /// when they were at the end.
+    var removedLines: [Int] = []
+    /// Where characters were removed inside a line with nothing added in
+    /// their place.
+    var removedText: [Int] = []
 
-    var isEmpty: Bool { changed.isEmpty && deletedAt.isEmpty }
+    var isEmpty: Bool { changed.isEmpty && removedLines.isEmpty && removedText.isEmpty }
+
+    /// A line, compared by `key` (its text, or for Reader its text plus
+    /// fonts) and marked by `text`.
+    struct Line: Equatable {
+        var key: String
+        var text: String
+    }
 
     /// Texts longer than this (UTF-16) aren't compared.
     static let maxLength = 1_000_000
-    /// Most changed lines (removed plus added) the line-by-line diff looks
-    /// for. Past this its work and memory grow too much for the main
-    /// thread, and the change counts as a rewrite.
-    static let maxEdits = 500
+    /// Most edits either diff looks for. Past this its work and memory
+    /// grow too much for the main thread: lines count as a rewrite, and a
+    /// replaced group is marked whole.
+    static let maxLineEdits = 500
+    static let maxCharacterEdits = 2_000
+    /// Steps all the diffs of one comparison may take together (about
+    /// 30 ms at worst). Once spent, lines still to compare are marked whole.
+    static let workBudget = 3_000_000
+    /// Unchanged runs this short between two changes in a line are marked
+    /// with them, so a rewritten word reads as one change, not as letters.
+    static let joinedGap = 2
 
-    /// The lines of `new` that differ from `old`, or `nil` when there's
-    /// nothing useful to show: no change, a text too long to compare, or
-    /// a rewrite of most of the text, where marking everything would only
-    /// flash the whole window.
+    /// What changed from `old` to `new`, or `nil` when there's nothing
+    /// useful to show: no change, a text too long to compare, or a rewrite
+    /// of most of the text, where marking everything would only flash the
+    /// whole window.
     static func between(_ old: String, _ new: String) -> ChangedLines? {
         guard old != new else { return nil }
         guard (old as NSString).length <= maxLength, (new as NSString).length <= maxLength else { return nil }
-        let newLines = new.components(separatedBy: "\n")
-        return between(
-            oldLines: old.components(separatedBy: "\n"),
-            newLines: newLines,
-            newLineLengths: newLines.map { ($0 as NSString).length }
-        )
+        func lines(_ text: String) -> [Line] {
+            text.components(separatedBy: "\n").map { Line(key: $0, text: $0) }
+        }
+        return between(oldLines: lines(old), newLines: lines(new))
     }
 
-    /// The same, for lines compared by a key other than their text (Reader
-    /// adds each line's fonts). `newLineLengths` are the UTF-16 lengths of
-    /// the new text's lines, which were joined by `\n`.
-    static func between(oldLines: [String], newLines: [String], newLineLengths: [Int]) -> ChangedLines? {
-        guard oldLines != newLines, newLines.count == newLineLengths.count else { return nil }
-        let newLength = newLineLengths.reduce(0, +) + max(0, newLineLengths.count - 1)
+    /// The same for texts already split at `\n`.
+    static func between(oldLines: [Line], newLines: [Line]) -> ChangedLines? {
+        guard oldLines != newLines else { return nil }
+        let newLengths = newLines.map { ($0.text as NSString).length }
+        let newLength = newLengths.reduce(0, +) + max(0, newLengths.count - 1)
         guard newLength <= maxLength else { return nil }
 
         // Agents mostly append or touch one section: trim what's shared.
         var prefix = 0
-        while prefix < oldLines.count, prefix < newLines.count, oldLines[prefix] == newLines[prefix] {
+        while prefix < oldLines.count, prefix < newLines.count, oldLines[prefix].key == newLines[prefix].key {
             prefix += 1
         }
         var suffix = 0
         while suffix < oldLines.count - prefix, suffix < newLines.count - prefix,
-              oldLines[oldLines.count - 1 - suffix] == newLines[newLines.count - 1 - suffix] {
+              oldLines[oldLines.count - 1 - suffix].key == newLines[newLines.count - 1 - suffix].key {
             suffix += 1
         }
         let oldMiddle = Array(oldLines[prefix ..< oldLines.count - suffix])
@@ -67,88 +82,235 @@ nonisolated struct ChangedLines: Equatable {
         // Lines with no equal on the other side are changes whatever the
         // alignment; enough of them already means a rewrite.
         var counts: [String: Int] = [:]
-        for line in oldMiddle { counts[line, default: 0] += 1 }
+        for line in oldMiddle { counts[line.key, default: 0] += 1 }
         var unmatchedNew = 0
         for line in newMiddle {
-            if let count = counts[line], count > 0 { counts[line] = count - 1 } else { unmatchedNew += 1 }
+            if let count = counts[line.key], count > 0 { counts[line.key] = count - 1 } else { unmatchedNew += 1 }
         }
-        if unmatchedNew > max(10, newLines.count / 2) { return nil }
+        let rewriteLimit = max(10, newLines.count / 2)
+        if unmatchedNew > rewriteLimit { return nil }
+
+        var budget = workBudget
 
         // Only added or only removed lines need no diff, however many.
-        let edits: (removed: Set<Int>, inserted: Set<Int>)
+        let lineHunks: [Hunk]
         if oldMiddle.isEmpty || newMiddle.isEmpty {
-            edits = (Set(oldMiddle.indices), Set(newMiddle.indices))
-        } else if let script = editScript(from: oldMiddle, to: newMiddle, maxEdits: maxEdits) {
-            edits = script
+            lineHunks = [Hunk(old: 0 ..< oldMiddle.count, new: 0 ..< newMiddle.count)]
+        } else if let script = editScript(ids(oldMiddle.map(\.key), newMiddle.map(\.key)), maxEdits: maxLineEdits, budget: &budget) {
+            lineHunks = hunks(script, oldCount: oldMiddle.count, newCount: newMiddle.count)
         } else {
             return nil
         }
+        if lineHunks.reduce(0, { $0 + $1.new.count }) > rewriteLimit { return nil }
 
-        // Each run of removals and insertions is one hunk: its added lines
-        // are marked; a hunk that only removed marks where it was.
-        var addedLines: [Int] = []
-        var removalPoints: [Int] = []
-        var i = 0, j = 0
-        while i < oldMiddle.count || j < newMiddle.count {
-            let start = j
-            var removedAny = false
-            while (i < oldMiddle.count && edits.removed.contains(i)) || (j < newMiddle.count && edits.inserted.contains(j)) {
-                if i < oldMiddle.count, edits.removed.contains(i) { i += 1; removedAny = true }
-                if j < newMiddle.count, edits.inserted.contains(j) { addedLines.append(j); j += 1 }
-            }
-            if j > start { continue }
-            if removedAny { removalPoints.append(start); continue }
-            i += 1
-            j += 1
-        }
-
-        // A rewrite of most of the text isn't highlighted.
-        if addedLines.count > max(10, newLines.count / 2) { return nil }
-
-        // Start offset of each line of `new`, plus one past the end.
+        // Start offset of each line of the new text, plus one past the end.
         var lineStarts: [Int] = []
         lineStarts.reserveCapacity(newLines.count + 1)
         var offset = 0
-        for length in newLineLengths {
+        for length in newLengths {
             lineStarts.append(offset)
             offset += length + 1
         }
         lineStarts.append(newLength + 1)
-        func lineEnd(_ line: Int) -> Int { lineStarts[line + 1] - 1 }
 
-        var result = ChangedLines()
-        var run: (first: Int, last: Int)?
-        func flush() {
-            guard let current = run else { return }
-            let start = lineStarts[current.first]
-            result.changed.append(NSRange(location: start, length: lineEnd(current.last) - start))
-            run = nil
-        }
-        for line in addedLines.map({ $0 + prefix }) {
-            if let current = run, current.last + 1 == line {
-                run = (current.first, line)
-            } else {
-                flush()
-                run = (line, line)
+        /// Marks whole lines of the new text, each without its `\n` (which
+        /// would paint to the end of the line); empty lines show nothing.
+        func markLines(_ lines: Range<Int>, in result: inout ChangedLines) {
+            for line in lines where newLengths[line] > 0 {
+                result.changed.append(NSRange(location: lineStarts[line], length: newLengths[line]))
             }
         }
-        flush()
-        result.deletedAt = removalPoints.map { point in
-            let line = point + prefix
-            return line < newLines.count ? lineStarts[line] : newLength
+        func startOfLine(_ line: Int) -> Int { line < newLines.count ? lineStarts[line] : newLength }
+
+        var result = ChangedLines()
+        for hunk in lineHunks {
+            let newFirst = hunk.new.lowerBound + prefix
+            if hunk.new.isEmpty {
+                result.removedLines.append(startOfLine(newFirst))
+                continue
+            }
+            if hunk.old.isEmpty {
+                markLines(newFirst ..< hunk.new.upperBound + prefix, in: &result)
+                continue
+            }
+            // Replaced lines: pair the old lines with the new ones they
+            // became, then compare each pair character by character.
+            let oldTexts = oldMiddle[hunk.old].map(\.text)
+            let newTexts = newMiddle[hunk.new].map(\.text)
+            var removedBefore = false
+            for step in pairLines(oldTexts, newTexts, budget: &budget) {
+                switch step {
+                case .removed:
+                    removedBefore = true
+                case let .added(index):
+                    removedBefore = false
+                    markLines(newFirst + index ..< newFirst + index + 1, in: &result)
+                case let .paired(oldIndex, index):
+                    if removedBefore { result.removedLines.append(startOfLine(newFirst + index)) }
+                    removedBefore = false
+                    let line = newFirst + index
+                    if let characters = characterChanges(from: oldTexts[oldIndex], to: newTexts[index], budget: &budget),
+                       !characters.isEmpty {
+                        result.changed += characters.changed.map { NSRange(location: $0.location + lineStarts[line], length: $0.length) }
+                        result.removedText += characters.removedText.map { $0 + lineStarts[line] }
+                    } else {
+                        // Too different to align, or the same text keyed
+                        // apart (Reader: only the fonts changed).
+                        markLines(line ..< line + 1, in: &result)
+                    }
+                }
+            }
+            if removedBefore { result.removedLines.append(startOfLine(hunk.new.upperBound + prefix)) }
         }
         return result.isEmpty ? nil : result
     }
 
-    /// Myers' diff (lines of `old` removed, lines of `new` inserted), or
-    /// `nil` when it needs more than `maxEdits` edits. Its work grows with
-    /// the number of edits, not with the square of the length, so a large
-    /// reordering gives up quickly instead of stalling.
-    static func editScript(from old: [String], to new: [String], maxEdits: Int) -> (removed: Set<Int>, inserted: Set<Int>)? {
-        // Compare small integers instead of strings.
-        var ids: [String: Int] = [:]
-        let a = old.map { line in ids[line] ?? { ids[line] = ids.count; return ids.count - 1 }() }
-        let b = new.map { line in ids[line] ?? { ids[line] = ids.count; return ids.count - 1 }() }
+    // MARK: - Characters
+
+    /// Characters changed within one group of replaced lines, offsets
+    /// relative to `new`; `nil` when the texts are too different to align.
+    static func characterChanges(from old: String, to new: String, budget: inout Int) -> ChangedLines? {
+        let newNS = new as NSString
+        let a = Array(old.utf16).map(Int.init)
+        let b = Array(new.utf16).map(Int.init)
+        guard let script = editScript((a, b), maxEdits: maxCharacterEdits, budget: &budget) else { return nil }
+
+        // Each hunk is a range of the new text; one that only removed is
+        // an empty range where the removal was. Hunks a short unchanged
+        // run apart join, so "one" → "two" marks the word, not "tw".
+        var result = ChangedLines()
+        var pending: NSRange?
+        func flush() {
+            guard let range = pending else { return }
+            if range.length > 0 {
+                // Never split a surrogate pair or a composed character.
+                result.changed.append(newNS.rangeOfComposedCharacterSequences(for: range))
+            } else {
+                result.removedText.append(range.location)
+            }
+            pending = nil
+        }
+        for hunk in hunks(script, oldCount: a.count, newCount: b.count) {
+            let range = NSRange(location: hunk.new.lowerBound, length: hunk.new.count)
+            if let current = pending {
+                let gap = range.location - NSMaxRange(current)
+                let gapText = newNS.substring(with: NSRange(location: NSMaxRange(current), length: gap))
+                if gap <= joinedGap, !gapText.contains("\n") {
+                    pending = NSUnionRange(current, range)
+                    continue
+                }
+            }
+            flush()
+            pending = range
+        }
+        flush()
+        return result
+    }
+
+    // MARK: - Pairing lines
+
+    enum PairStep: Equatable {
+        case paired(old: Int, new: Int)
+        case added(Int)
+        case removed(Int)
+    }
+
+    /// Lines at most this unalike (edits over both lengths) count as the
+    /// same line edited; less alike ones as one removed and one added.
+    static let pairingThreshold = 0.5
+    /// Groups larger than this (old × new lines) pair line for line.
+    static let maxPairedGroup = 400
+
+    /// Pairs the old lines of a replaced group with the new lines they
+    /// became, in order, so that the pairs are as alike as possible.
+    static func pairLines(_ old: [String], _ new: [String], budget: inout Int) -> [PairStep] {
+        let n = old.count, m = new.count
+        guard n * m <= maxPairedGroup else {
+            let paired = min(n, m)
+            return (0 ..< paired).map { PairStep.paired(old: $0, new: $0) }
+                + (paired ..< n).map(PairStep.removed) + (paired ..< m).map(PairStep.added)
+        }
+        func likeness(_ a: String, _ b: String) -> Double {
+            let x = Array(a.utf16).map(Int.init), y = Array(b.utf16).map(Int.init)
+            guard !x.isEmpty || !y.isEmpty else { return 1 }
+            // More edits than this can't reach the threshold.
+            let allowed = Int((1 - pairingThreshold) * Double(x.count + y.count))
+            guard abs(x.count - y.count) <= allowed,
+                  let script = editScript((x, y), maxEdits: min(maxCharacterEdits, allowed), budget: &budget)
+            else { return 0 }
+            return 1 - Double(script.removed.count + script.inserted.count) / Double(x.count + y.count)
+        }
+        // best[i][j]: the most likeness pairing old[i...] with new[j...].
+        var best = [[Double]](repeating: [Double](repeating: 0, count: m + 1), count: n + 1)
+        var alike = [[Double]](repeating: [Double](repeating: 0, count: m), count: n)
+        for i in stride(from: n - 1, through: 0, by: -1) {
+            for j in stride(from: m - 1, through: 0, by: -1) {
+                alike[i][j] = likeness(old[i], new[j])
+                var value = max(best[i + 1][j], best[i][j + 1])
+                if alike[i][j] >= pairingThreshold { value = max(value, best[i + 1][j + 1] + alike[i][j]) }
+                best[i][j] = value
+            }
+        }
+        var steps: [PairStep] = []
+        var i = 0, j = 0
+        while i < n || j < m {
+            if i < n, j < m, alike[i][j] >= pairingThreshold, best[i][j] == best[i + 1][j + 1] + alike[i][j] {
+                steps.append(.paired(old: i, new: j)); i += 1; j += 1
+            } else if i < n, best[i][j] == best[i + 1][j] {
+                steps.append(.removed(i)); i += 1
+            } else {
+                steps.append(.added(j)); j += 1
+            }
+        }
+        return steps
+    }
+
+    // MARK: - Diff
+
+    /// A run of consecutive removals and insertions, as index ranges into
+    /// the two sides.
+    struct Hunk: Equatable {
+        var old: Range<Int>
+        var new: Range<Int>
+    }
+
+    /// Maps both sides' lines to small integers, which compare faster.
+    private static func ids(_ old: [String], _ new: [String]) -> ([Int], [Int]) {
+        var table: [String: Int] = [:]
+        func id(_ line: String) -> Int {
+            if let known = table[line] { return known }
+            table[line] = table.count
+            return table.count - 1
+        }
+        return (old.map(id), new.map(id))
+    }
+
+    /// Groups an edit script into hunks, in order.
+    private static func hunks(_ script: (removed: Set<Int>, inserted: Set<Int>), oldCount: Int, newCount: Int) -> [Hunk] {
+        var result: [Hunk] = []
+        var i = 0, j = 0
+        while i < oldCount || j < newCount {
+            let oldStart = i, newStart = j
+            while (i < oldCount && script.removed.contains(i)) || (j < newCount && script.inserted.contains(j)) {
+                if i < oldCount, script.removed.contains(i) { i += 1 }
+                if j < newCount, script.inserted.contains(j) { j += 1 }
+            }
+            if i > oldStart || j > newStart {
+                result.append(Hunk(old: oldStart ..< i, new: newStart ..< j))
+            } else {
+                i += 1
+                j += 1
+            }
+        }
+        return result
+    }
+
+    /// Myers' diff (indices of `a` removed, of `b` inserted), or `nil` when
+    /// it needs more than `maxEdits` edits or uses up `budget`. Its work grows with the number
+    /// of edits, not with the square of the length, so a large reordering
+    /// gives up quickly instead of stalling.
+    static func editScript(_ sides: ([Int], [Int]), maxEdits: Int, budget: inout Int) -> (removed: Set<Int>, inserted: Set<Int>)? {
+        let (a, b) = sides
         let n = a.count, m = b.count
         let limit = min(maxEdits, n + m)
         let offset = limit + 1
@@ -162,7 +324,10 @@ nonisolated struct ChangedLines: Equatable {
                     ? v[k + 1 + offset]
                     : v[k - 1 + offset] + 1
                 var y = x - k
+                let snakeStart = x
                 while x < n, y < m, a[x] == b[y] { x += 1; y += 1 }
+                budget -= 1 + x - snakeStart
+                guard budget > 0 else { return nil }
                 v[k + offset] = x
                 guard x >= n, y >= m else { continue }
 

@@ -177,7 +177,7 @@ struct ReaderView: NSViewRepresentable {
             let previousRendering = renderedText != nil && renderedText != text
                 && fontSize == renderedSize && baseURL == renderedBaseURL && unitStates.isEmpty
                 && (textView.textStorage?.length ?? 0) <= ChangedLines.maxLength
-                ? textView.textStorage.map { Self.comparableLines($0).keys } : nil
+                ? textView.textStorage.map(Self.comparableLines) : nil
             renderedText = text
             renderedSize = fontSize
             renderedBaseURL = baseURL
@@ -299,33 +299,31 @@ struct ReaderView: NSViewRepresentable {
             )
         }
 
-        private func showChanges(from previous: [String]?, to rendered: NSAttributedString) {
+        private func showChanges(from previous: [ChangedLines.Line]?, to rendered: NSAttributedString) {
             (textView as? ExitingTextView)?.changeHighlight.show(previous.flatMap { previous in
                 guard rendered.length <= ChangedLines.maxLength else { return nil }
-                let lines = Self.comparableLines(rendered)
-                return ChangedLines.between(oldLines: previous, newLines: lines.keys, newLineLengths: lines.lengths)
+                return ChangedLines.between(oldLines: previous, newLines: Self.comparableLines(rendered))
             })
         }
 
-        /// Each rendered line as a key that changes when what it shows
+        /// Each rendered line, keyed so the key changes when what it shows
         /// does: its text, with each checkbox as ☐ or ☑ (the attachment
-        /// character is the same either way), and the fonts of its runs, so
+        /// character is the same either way), plus the fonts of its runs, so
         /// `plain` → `**plain**` or `#` → `##` counts as a change too.
-        private static func comparableLines(_ rendered: NSAttributedString) -> (keys: [String], lengths: [Int]) {
+        private static func comparableLines(_ rendered: NSAttributedString) -> [ChangedLines.Line] {
             let string = rendered.string as NSString
-            var keys: [String] = []
-            var lengths: [Int] = []
+            var lines: [ChangedLines.Line] = []
             var start = 0
             while true {
                 let newline = string.range(of: "\n", options: .literal, range: NSRange(location: start, length: string.length - start))
                 let end = newline.location == NSNotFound ? string.length : newline.location
                 let range = NSRange(location: start, length: end - start)
-                let line = NSMutableString(string: string.substring(with: range))
+                let text = NSMutableString(string: string.substring(with: range))
                 var fonts = ""
                 rendered.enumerateAttributes(in: range) { attributes, run, _ in
                     if let box = attributes[MarkdownRenderer.copyTextKey] as? String, run.length == 1,
                        let unit = box.utf16.first {
-                        line.replaceCharacters(
+                        text.replaceCharacters(
                             in: NSRange(location: run.location - start, length: 1),
                             with: String(utf16CodeUnits: [unit], count: 1)
                         )
@@ -334,12 +332,11 @@ struct ReaderView: NSViewRepresentable {
                         fonts += "\(font.pointSize):\(font.fontDescriptor.symbolicTraits.rawValue);"
                     }
                 }
-                keys.append((line as String) + "\u{0}" + fonts)
-                lengths.append(range.length)
+                lines.append(ChangedLines.Line(key: (text as String) + "\u{0}" + fonts, text: text as String))
                 guard newline.location != NSNotFound else { break }
                 start = end + 1
             }
-            return (keys, lengths)
+            return lines
         }
 
         private func install(_ rendering: MarkdownRenderer.Rendering, generation: Int) {
@@ -768,25 +765,40 @@ struct ReaderView: NSViewRepresentable {
         private func drawChangeHighlight(in rect: NSRect) {
             guard changeHighlight.isActive, let layoutManager, let textContainer, let storage = textStorage else { return }
             let origin = textContainerOrigin
-            let visible = rect.offsetBy(dx: -origin.x, dy: -origin.y)
-            let glyphs = layoutManager.glyphRange(forBoundingRect: visible, in: textContainer)
-            var fragments: [ChangeHighlight.Fragment] = []
-            layoutManager.enumerateLineFragments(forGlyphRange: glyphs) { lineRect, usedRect, _, glyphRange, _ in
-                // The used rect leaves out the paragraph spacing below, so
-                // a band covers its own lines only.
-                var band = lineRect
-                band.size.height = max(0, usedRect.maxY - lineRect.minY)
-                fragments.append(ChangeHighlight.Fragment(
-                    characters: layoutManager.characterRange(forGlyphRange: glyphRange, actualGlyphRange: nil),
-                    rect: band.offsetBy(dx: 0, dy: origin.y)
-                ))
-            }
-            changeHighlight.draw(
-                fragments,
-                x: origin.x,
-                width: max(0, bounds.width - origin.x * 2),
-                textLength: storage.length
+            let glyphs = layoutManager.glyphRange(forBoundingRect: rect.offsetBy(dx: -origin.x, dy: -origin.y), in: textContainer)
+            let length = storage.length
+
+            let geometry = ChangeHighlight.Geometry(
+                visible: layoutManager.characterRange(forGlyphRange: glyphs, actualGlyphRange: nil),
+                rects: { range in
+                    let glyphRange = layoutManager.glyphRange(forCharacterRange: range, actualCharacterRange: nil)
+                    var rects: [NSRect] = []
+                    layoutManager.enumerateEnclosingRects(
+                        forGlyphRange: glyphRange,
+                        withinSelectedGlyphRange: NSRange(location: NSNotFound, length: 0),
+                        in: textContainer
+                    ) { enclosing, _ in
+                        rects.append(enclosing.offsetBy(dx: origin.x, dy: origin.y))
+                    }
+                    return rects
+                },
+                caret: { offset in
+                    guard length > 0 else { return nil }
+                    // At the end, the caret follows the last character.
+                    let atEnd = offset >= length
+                    let glyph = layoutManager.glyphIndexForCharacter(at: min(offset, length - 1))
+                    let line = layoutManager.lineFragmentUsedRect(forGlyphAt: glyph, effectiveRange: nil)
+                    let lineOrigin = layoutManager.lineFragmentRect(forGlyphAt: glyph, effectiveRange: nil).origin
+                    let x = atEnd
+                        ? line.maxX
+                        : lineOrigin.x + layoutManager.location(forGlyphAt: glyph).x
+                    // Past a final newline the caret starts the next line.
+                    let belowLast = atEnd && (storage.string as NSString).character(at: length - 1) == 0x0A
+                    return NSRect(x: x + origin.x, y: (belowLast ? line.maxY : line.minY) + origin.y,
+                                  width: 0, height: line.height)
+                }
             )
+            changeHighlight.draw(geometry, columnX: origin.x, columnWidth: max(0, bounds.width - origin.x * 2))
         }
     }
 }

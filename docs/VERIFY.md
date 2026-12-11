@@ -140,15 +140,17 @@ sandboxed Debug build; re-check on a release build.
       composition isn't lost (UNVERIFIED)
 - [ ] An agent (Claude Code, Codex) rewriting `PLAN.md` while it's open in
       Reader (UNVERIFIED)
-- [ ] Changed and added lines get a yellow band for ~1.5 s that fades
-      over ~1.5 s; removed lines leave a thin line where they were. Same
-      in Reader, where ticking a checkbox, making a word bold or changing
-      a heading level counts as a change
-- [ ] Typing while the band shows removes it at once
-- [ ] Replacing most of the file (more than half the lines): no band
-- [ ] Reduce Motion on: the band holds ~3 s and disappears without fading
+- [ ] Only the changed characters get a yellow mark (a replaced word, a
+      ticked `x`); added lines are marked to their last character, not to
+      the window edge; removed words leave a thin vertical mark, removed
+      lines a thin line between lines. The marks hold ~1.5 s and fade over
+      ~1.5 s. Same in Reader, where ticking a checkbox, making a word bold
+      or changing a heading level counts as a change
+- [ ] Typing while the marks show removes them at once
+- [ ] Replacing most of the file (more than half the lines): no marks
+- [ ] Reduce Motion on: the marks hold ~3 s and disappears without fading
       (UNVERIFIED)
-- [ ] Dark mode: the band and the removal line are visible but quiet
+- [ ] Dark mode: the marks are visible but quiet
       (UNVERIFIED)
 - [ ] A 400-line file scrolled to ~60 %: after a reload the editor stays
       near the same spot and Reader moves a little (0.60 → 0.54), neither
