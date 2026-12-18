@@ -106,15 +106,20 @@ The DMG build has **Tilde → Check for Updates…**, backed by
 - The sandbox exception Sparkle needs (`mach-lookup` for
   `co.euca.Tilde-spks` / `-spki`) lives in `Tilde/Distribution.entitlements`,
   which only the DMG build uses.
-- Checks happen only when the user picks the menu item:
+- By default, checks happen only when the user picks the menu item:
   `SUEnableAutomaticChecks` and `SUAllowsAutomaticUpdates` are off
-  (PRODUCT.md §29).
+  (PRODUCT.md §29). Keep both keys in the Info.plist: with
+  `SUEnableAutomaticChecks` missing, Sparkle asks "check automatically?"
+  on the second launch. Settings → Automatically Check for Updates (#77)
+  turns on Sparkle's daily check for that user; Sparkle saves the choice in
+  user defaults. CI checks that both keys ship as `false`.
 - The Homebrew cask deliberately has **no** `auto_updates true`. That flag
-  makes a plain `brew upgrade` skip Tilde, and since Tilde never checks on
-  its own, Homebrew users would stay on old versions unless they remembered
-  the menu item. Without it, `brew upgrade` stays their update path; the
+  makes a plain `brew upgrade` skip Tilde, and since Tilde doesn't check on
+  its own by default, Homebrew users would stay on old versions unless they
+  remembered the menu item. Without it, `brew upgrade` stays their update path; the
   only cost is that brew may reinstall a version Sparkle already installed.
-  Revisit this if automatic checks are ever turned on.
+  The opt-in daily check (#77) doesn't change this, because it's off by
+  default. Revisit it only if automatic checks ever become the default.
 - The feed is `appcast.xml`, attached to each release and read from
   `releases/latest/download/appcast.xml`, so it lists only the newest
   release. Its release notes are the body of `docs/releases/vX.Y.Z-draft.md`

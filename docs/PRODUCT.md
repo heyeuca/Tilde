@@ -811,6 +811,11 @@ Do not run unnecessary:
 - Analytics workers
 - Update polling
 
+One exception to update polling: in the direct-download build, the user can
+turn on a daily update check in Settings (#77). It is off by default and must
+stay off by default. Tilde never turns it on, never asks to turn it on, and
+never shows an update dialog the user didn't ask for.
+
 ---
 
 ## 30. Privacy

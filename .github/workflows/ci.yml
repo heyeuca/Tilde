@@ -78,3 +78,9 @@ jobs:
           otool -L "$APP/Contents/MacOS/Tilde" | grep -q '@rpath/Sparkle.framework'
           test -d "$APP/Contents/Frameworks/Sparkle.framework/Versions/B/XPCServices/Installer.xpc"
           /usr/libexec/PlistBuddy -c "Print :SUFeedURL" "$APP/Contents/Info.plist"
+      - name: Check automatic update checks ship off
+        # Off by default, and no Sparkle prompt asking to turn them on (#77).
+        run: |
+          PLIST=build/Build/Products/Release/Tilde.app/Contents/Info.plist
+          test "$(/usr/libexec/PlistBuddy -c "Print :SUEnableAutomaticChecks" "$PLIST")" = false
+          test "$(/usr/libexec/PlistBuddy -c "Print :SUAllowsAutomaticUpdates" "$PLIST")" = false
