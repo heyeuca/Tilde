@@ -49,7 +49,11 @@ struct TildeApp: App {
         }
 
         Settings {
+            #if canImport(Sparkle)
+            SettingsView(updater: updater)
+            #else
             SettingsView()
+            #endif
         }
     }
 }

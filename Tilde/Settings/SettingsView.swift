@@ -15,6 +15,12 @@ struct SettingsView: View {
     @AppStorage(AppSettings.wordWrapKey) private var wordWrap = AppSettings.defaultWordWrap
     @AppStorage(AppSettings.lineNumbersKey) private var lineNumbers = AppSettings.defaultLineNumbers
     @AppStorage(AppSettings.markdownStylingKey) private var markdownStyling = AppSettings.defaultMarkdownStyling
+    #if canImport(Sparkle)
+    @ObservedObject var updater: Updater
+    private let height: CGFloat = 590
+    #else
+    private let height: CGFloat = 490
+    #endif
 
     var body: some View {
         Form {
@@ -54,10 +60,24 @@ struct SettingsView: View {
                 Text("Opens a blank document from any app while Tilde is open.")
             }
             #endif
+
+            #if canImport(Sparkle)
+            // Off unless the user turns it on here (#77). DMG build only.
+            Section {
+                Toggle("Automatically Check for Updates", isOn: Binding(
+                    get: { updater.automaticallyChecksForUpdates },
+                    set: { updater.setAutomaticallyChecksForUpdates($0) }
+                ))
+            } header: {
+                Text("Updates")
+            } footer: {
+                Text("Checks GitHub once a day. Nothing is installed without asking you.")
+            }
+            #endif
         }
         .formStyle(.grouped)
         .scrollDisabled(true)
-        .frame(width: 380, height: 490)
+        .frame(width: 380, height: height)
         .onChange(of: appearance) { _, newValue in
             newValue.apply()
         }

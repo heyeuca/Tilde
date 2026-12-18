@@ -1,6 +1,6 @@
 # Tilde Privacy Policy
 
-_Last updated: October 26, 2026_
+_Last updated: December 19, 2026_
 
 Tilde is a text editor for macOS. Every document you open is processed entirely on your Mac.
 
@@ -9,7 +9,7 @@ Tilde is a text editor for macOS. Every document you open is processed entirely 
 Nothing. Tilde does not collect, store, or transmit any personal data or usage data.
 
 - **No account.** There is no sign-in and no user profile.
-- **No network access.** Tilde does not connect to any server, cloud storage, analytics, crash-reporting, or advertising service. The one exception is checking for updates, below, and only when you ask.
+- **No network access.** Tilde does not connect to any server, cloud storage, analytics, crash-reporting, or advertising service. The one exception is checking for updates, below: only when you ask, or once a day if you turn that on.
 - **No tracking.** Tilde contains no analytics, advertising, or tracking SDKs and does not use identifiers of any kind.
 
 ## Your documents
@@ -22,7 +22,7 @@ If you choose to translate a document in Reader, Tilde hands the document's pros
 
 ## Checking for updates
 
-The version downloaded from GitHub or installed with Homebrew has **Tilde → Check for Updates…**. Only when you choose it, Tilde downloads a small update feed from GitHub, and, if you choose to install an update, the new version from the same place. Like any web request, this shows GitHub your IP address and the app's version; it sends nothing about you or your documents. Tilde never checks on its own. The update mechanism is the open-source [Sparkle](https://sparkle-project.org) framework, which collects no data.
+The version downloaded from GitHub or installed with Homebrew has **Tilde → Check for Updates…**. Only when you choose it, Tilde downloads a small update feed from GitHub, and, if you choose to install an update, the new version from the same place. Like any web request, this shows GitHub your IP address and the app's version; it sends nothing about you or your documents. Tilde never checks on its own unless you turn on **Automatically Check for Updates** in Settings, which is off by default. With it on, Tilde downloads the same feed about once a day while it's open, and still asks before installing anything. The update mechanism is the open-source [Sparkle](https://sparkle-project.org) framework, which collects no data.
 
 The App Store version has no such command: the App Store updates it.
 
