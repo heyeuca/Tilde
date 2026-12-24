@@ -125,16 +125,18 @@ sandboxed Debug build; re-check on a release build.
       (regression-tested by `Tests/ui_smoke.sh`)
 - [ ] Clean window, temp file + `mv` over the original, twice in a row:
       both show (regression-tested by `Tests/ui_smoke.sh`)
-- [ ] Clean window, `NSFileCoordinator` write: shows
+- [ ] Clean window, `NSFileCoordinator` write: shows, and the next ⌘S
+      saves without a conflict sheet (regression-tested by
+      `Tests/ui_smoke.sh`)
 - [ ] Reader on: re-renders with the new content
 - [ ] A burst (a write every 0.1 s for 2 s): the window updates during the
       burst, about once a second, and ends on the last write
 - [ ] Edit, ⌘S, then ⌘Z: the undo still works (own saves don't reload;
       regression-tested by `Tests/ui_smoke.sh`)
-- [ ] Unsaved edits, then a plain write: the window keeps the edits and
-      the file keeps the other app's text (regression-tested by
-      `Tests/ui_smoke.sh`); the next save shows "changed by another
-      application" (check by hand)
+- [ ] Unsaved edits, then a plain or `NSFileCoordinator` write: the window
+      keeps the edits and the file keeps the other app's text
+      (regression-tested by `Tests/ui_smoke.sh`); the next save shows
+      "changed by another application" (check by hand)
 - [ ] `touch file` on a clean window: no reload, undo kept, and the next
       edit autosaves without a conflict sheet
 - [ ] Korean or Japanese input mid-composition when a write lands: the
