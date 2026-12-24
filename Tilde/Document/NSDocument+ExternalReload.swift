@@ -5,23 +5,23 @@
 
 import AppKit
 
-/// Another app's plain write to an open, unedited file shows up in the
-/// window (#32).
+/// Another app's write to an open, unedited file shows up in the window
+/// (#32).
 ///
 /// AppKit already registers every open document as a file presenter, and
 /// `presentedItemDidChange()` arrives for plain writes too: a shell
 /// redirect, or a temp file renamed over the original, which is how most
-/// agents and editors save. AppKit only reverts the document when the
-/// write went through `NSFileCoordinator`, so a plain write left the
-/// window showing the old text until it was closed and reopened. Nothing
-/// here watches files: this only acts on the notification AppKit already
-/// receives (see `NSDocument+ExternalWrites.swift`, which forwards it).
+/// agents and editors save. AppKit itself only reverts after a write
+/// through `NSFileCoordinator`, and can drop an edit when it does (#74), so
+/// both kinds are handled here. Nothing here watches files: this only acts
+/// on the notification AppKit already receives (see
+/// `NSDocument+ExternalWrites.swift`, which passes it on).
 ///
 /// - Only a document with no unsaved edits reloads. An edited document
 ///   keeps the user's text, and its next save shows AppKit's "changed by
 ///   another application" sheet, as before.
-/// - The reload is `revert(toContentsOf:ofType:)`, the path a coordinated
-///   write already takes: the file is decoded again (encoding, line
+/// - The reload is `revert(toContentsOf:ofType:)`, the path File → Revert
+///   To takes: the file is decoded again (encoding, line
 ///   endings, lossy → read-only), the editor swaps its storage, and Reader
 ///   re-renders. Like Revert, it clears the undo history.
 /// - Bursts are coalesced (`ExternalChangeTiming`), so an agent writing
@@ -40,8 +40,10 @@ extension NSDocument {
         guard !isDocumentEdited, let url = fileURL, let type = fileType else { return }
 
         // Marked text (Korean or Japanese input still being composed) may
-        // not count as an edit yet; reloading would throw it away.
-        if isComposingText {
+        // not count as an edit yet; reloading would throw it away. Nor does
+        // text inserted outside a key event: the document counts it once
+        // its undo group closes, at the latest with the next event.
+        if isComposingText || (undoManager?.groupingLevel ?? 0) > 0 {
             scheduleExternalChangeReload()
             return
         }
@@ -51,19 +53,23 @@ extension NSDocument {
         guard let diskDate = (try? url.resourceValues(forKeys: [.contentModificationDateKey]))?
             .contentModificationDate
         else { return }
-        // Tilde's own saves, and a coordinated write AppKit has already
-        // reverted to, leave the dates equal.
-        guard diskDate != fileModificationDate else { return }
+        let dateChanged = diskDate != fileModificationDate
+        let disk = try? Data(contentsOf: url)
+        let current = try? fileWrapper(ofType: type).regularFileContents
 
-        // Same bytes with a new date (`touch`, a checkout that changes
-        // nothing): keep the buffer and its undo history, and adopt the
-        // date so the next autosave doesn't report a conflict.
-        if let disk = try? Data(contentsOf: url),
-           let current = try? fileWrapper(ofType: type).regularFileContents,
-           disk == current {
-            fileModificationDate = diskDate
+        // Same bytes: Tilde's own save, or a new date only (`touch`, a
+        // checkout that changes nothing). Keep the buffer and its undo
+        // history, and adopt the date so the next autosave doesn't report
+        // a conflict.
+        if let disk, disk == current {
+            if dateChanged { fileModificationDate = diskDate }
             return
         }
+
+        // A writer can change the bytes and keep the date, so an equal date
+        // alone doesn't mean nothing changed. It decides only when there is
+        // nothing to compare (a lossily decoded document can't be encoded).
+        guard dateChanged || (disk != nil && current != nil) else { return }
 
         // A failure (the file vanished mid-write, or isn't text any more)
         // leaves the window as it was; the next write tries again.

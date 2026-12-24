@@ -6,21 +6,25 @@
 import AppKit
 import ObjectiveC
 
-/// Unsaved edits survive another app's coordinated write (#32).
+/// Unsaved edits survive another app's coordinated write (#32, #74).
 ///
 /// When another process writes the file through `NSFileCoordinator`,
 /// AppKit's `presentedItemDidChange()` reverts an autosave-in-place
 /// document to the file on disk even when it has unsaved changes: the
 /// window switches to the other content, and the edit and its undo
 /// history are gone without a prompt. SwiftUI's document class is private,
-/// so AppKit's implementation is exchanged once at launch and only passed
-/// the notification when the document has no unsaved changes.
+/// so AppKit's implementation is exchanged once at launch.
 ///
-/// - A clean document still reloads, as before.
+/// AppKit's implementation is never called, not even for a clean document:
+/// it reverts later, on its own schedule, so an edit made after any check
+/// here could still be lost. `NSDocument+ExternalReload.swift` handles
+/// every write instead, checking and reverting in one main-actor turn.
+///
+/// - A clean document reloads.
 /// - An edited document keeps the user's text. Its `fileModificationDate`
 ///   is still the one from before the write, so the next save or autosave
 ///   shows AppKit's "The file has been changed by another application."
-///   sheet (Save Anyway / Revert), the same as after a plain write.
+///   sheet (Save Anyway / Revert).
 extension NSDocument {
     static func keepUnsavedEditsOnExternalWrites() {
         _ = exchangePresentedItemDidChange
@@ -33,19 +37,10 @@ extension NSDocument {
         method_exchangeImplementations(original, replacement)
     }()
 
-    /// Runs on the presenter queue. The edited state is read on the main
-    /// actor, then AppKit's implementation runs back on the presenter
-    /// queue, where it would have run.
+    /// Runs on the presenter queue.
     @objc private nonisolated dynamic func tilde_presentedItemDidChange() {
         Task { @MainActor in
-            // AppKit reverts only after a coordinated write; plain writes
-            // are reloaded here (NSDocument+ExternalReload.swift).
             self.scheduleExternalChangeReload()
-            guard !self.isDocumentEdited else { return }
-            self.presentedItemOperationQueue.addOperation {
-                // Exchanged: this calls AppKit's original implementation.
-                self.tilde_presentedItemDidChange()
-            }
         }
     }
 }

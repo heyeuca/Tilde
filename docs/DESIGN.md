@@ -200,22 +200,26 @@ Three kinds of code say otherwise, each for a reason the compiler can check
     are untouched; they keep the file's own permissions.
   - `duplicate()` hands the new document the source's permissions, since
     the duplicate is read back from a copy AppKit writes as owner-only.
-- A coordinated write by another app doesn't discard unsaved edits (#32,
+- A coordinated write by another app doesn't discard unsaved edits (#32, #74,
   `NSDocument+ExternalWrites.swift`). AppKit's `presentedItemDidChange()`
   reverts an autosave-in-place document even when it is edited, so it is
-  exchanged at launch and runs only for a clean document, which still
-  reloads. An edited one keeps its text, and its next save shows AppKit's
-  "changed by another application" sheet, as after a plain write.
-- A plain write by another app reaches a clean window too (#32,
+  exchanged at launch and never called: its revert runs later than any
+  check made here, so an edit in between would be lost. Tilde reloads a
+  clean document itself (next item). An edited one keeps its text, and its
+  next save shows AppKit's "changed by another application" sheet.
+- A write by another app, plain or coordinated, reaches a clean window (#32,
   `NSDocument+ExternalReload.swift`). AppKit sends
   `presentedItemDidChange()` for redirects and temp-file renames as well,
   but reverts only after a coordinated write. The exchanged hook above
-  also schedules a check: after 0.3 s without another notification (at
-  most 1 s into a burst), a clean document whose file has a different
-  modification date (newer or older) and different bytes is reverted with
-  `revert(toContentsOf:ofType:)`.
+  schedules a check for both: after 0.3 s without another notification (at
+  most 1 s into a burst), a clean document whose file has different
+  bytes is reverted with `revert(toContentsOf:ofType:)`. The bytes are
+  compared even when the modification date is the same, since a writer can
+  keep it; a lossy document can't be encoded to compare, so there the date
+  decides.
   Nothing new watches files. Same bytes only adopt the new date; marked
-  text postpones the check. Like Revert To, the revert clears undo; the
+  text, or an edit whose undo group is still open (not counted as an edit
+  yet), postpones the check. Like Revert To, the revert clears undo; the
   view stays near where it was, and keeping it exactly (and the caret) is
   left for a follow-up.
 - What a reload changed is marked, then fades (#32, `ChangedLines.swift`,

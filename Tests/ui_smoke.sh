@@ -222,7 +222,20 @@ kill_app
 # ── 7. Another app writes the open file (#32) ──────────────────────────────
 # Plain writes (a redirect, a temp file renamed over the original) reach a
 # clean window; Tilde's own save keeps its undo history; an edited window
-# keeps the user's text and leaves the file alone.
+# keeps the user's text and leaves the file alone. Writes through
+# NSFileCoordinator behave the same (#74).
+cat > "$WORK/cowrite.swift" <<'SWIFT'
+import Foundation
+let url = URL(fileURLWithPath: CommandLine.arguments[1])
+let text = CommandLine.arguments[2]
+var coordinationError: NSError?
+var writeError: Error?
+NSFileCoordinator(filePresenter: nil).coordinate(writingItemAt: url, options: [], error: &coordinationError) { url in
+    do { try Data(text.utf8).write(to: url) } catch { writeError = error }
+}
+exit(coordinationError == nil && writeError == nil ? 0 : 1)
+SWIFT
+xcrun swiftc -o "$WORK/cowrite" "$WORK/cowrite.swift" || result 1 "coordinated writer build"
 printf 'one\n' > "$WORK/plan.md"
 if launch "$WORK/plan.md"; then
     printf 'two\n' > "$WORK/plan.md"
@@ -231,21 +244,30 @@ if launch "$WORK/plan.md"; then
     wait_editor_text "three"; result $? "a temp file renamed over it shows up"
     printf 'four\n' > "$WORK/plan.tmp"; mv "$WORK/plan.tmp" "$WORK/plan.md"
     wait_editor_text "four"; result $? "a second rename in a row shows up too"
+    touch -r "$WORK/plan.md" "$WORK/date"
+    printf 'same date\n' > "$WORK/plan.md"; touch -r "$WORK/date" "$WORK/plan.md"
+    wait_editor_text "same date"; result $? "a write that keeps the modification date shows up"
+    "$WORK/cowrite" "$WORK/plan.md" $'five\n'
+    wait_editor_text "five"; result $? "a coordinated write shows up in a clean window"
     type_text "X"
-    wait_editor_text "Xfour"
+    wait_editor_text "Xfive"
     tell_app 'keystroke "s" using command down'
-    wait_file_text "$WORK/plan.md" "Xfour"
+    wait_file_text "$WORK/plan.md" "Xfive"; result $? "saving after a coordinated write has no conflict"
     # A reload from our own save would land within ~1 s; give it time to.
     sleep 1.5
     tell_app 'keystroke "z" using command down'
-    wait_editor_text "four"; result $? "Tilde's own save keeps the undo history"
+    wait_editor_text "five"; result $? "Tilde's own save keeps the undo history"
     type_text "Y"
-    wait_editor_text "Yfour"
+    wait_editor_text "Yfive"
     printf 'external\n' > "$WORK/plan.md"
     # Nothing should happen: wait past the reload delay before checking.
     sleep 2
-    [[ "$(editor_text)" == "Yfour" ]]; result $? "an edited window keeps the user's text"
+    [[ "$(editor_text)" == "Yfive" ]]; result $? "an edited window keeps the user's text"
     [[ "$(cat "$WORK/plan.md")" == "external" ]]; result $? "an edited window doesn't overwrite the write"
+    "$WORK/cowrite" "$WORK/plan.md" $'coordinated\n'
+    sleep 2
+    [[ "$(editor_text)" == "Yfive" ]]; result $? "an edited window keeps the user's text after a coordinated write"
+    [[ "$(cat "$WORK/plan.md")" == "coordinated" ]]; result $? "an edited window doesn't overwrite a coordinated write"
 else
     result 1 "external write checks (no window)"
 fi
