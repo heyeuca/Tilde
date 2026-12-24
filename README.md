@@ -62,7 +62,7 @@ It is **not** an IDE, a project workspace, a note database, or a Markdown author
 - Untitled windows and their text come back after you quit; blank ones don't
 - Optional global shortcut that opens a blank document from any app
 - When another app changes an open file, the window shows the new text and briefly highlights what changed (unsaved edits are kept)
-- In-app updates for the GitHub and Homebrew version: **Tilde → Check for Updates…** checks only when you ask (the App Store version is updated by the App Store)
+- In-app updates for the GitHub and Homebrew version: **Tilde → Check for Updates…** checks only when you ask, unless you turn on a daily check in Settings (the App Store version is updated by the App Store)
 
 ### Markdown, done lightly
 
@@ -109,7 +109,7 @@ Tilde processes every document locally.
 - No cloud storage
 - No AI features
 - No analytics in the initial release
-- No network access, except an update check when you choose Check for Updates… (GitHub and Homebrew version)
+- No network access, except an update check when you choose Check for Updates… or turn on the daily check in Settings (GitHub and Homebrew version)
 
 Full policy: [PRIVACY.md](PRIVACY.md)
 

@@ -51,7 +51,9 @@ plist_set SUFeedURL string "$FEED_URL"
 # through Sparkle's XPC services.
 plist_set SUEnableInstallerLauncherService bool true
 plist_set SUEnableDownloaderService bool true
-# Manual checks only, and no "install automatically" checkbox.
+# Manual checks by default, with no "check automatically?" prompt on the
+# second launch: only the Settings toggle turns on the daily check (#77).
+# And no "install automatically" checkbox.
 plist_set SUEnableAutomaticChecks bool false
 plist_set SUAllowsAutomaticUpdates bool false
 

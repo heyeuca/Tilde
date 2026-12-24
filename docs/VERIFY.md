@@ -244,8 +244,9 @@ Gatekeeper on the downloaded update.
 
 - [ ] Tilde menu shows **Check for Updates…** right below About Tilde; the
       App Store / plain Xcode build has no such item
-- [ ] Launching and idling makes no network requests (no automatic check,
-      no "check automatically?" prompt on the second launch)
+- [ ] Fresh defaults: launching and idling makes no network requests (no
+      automatic check, no "check automatically?" prompt on the second
+      launch), and Settings → Automatically Check for Updates is off
 - [ ] With the newest version installed: Check for Updates… says you're up
       to date
 - [ ] With the older version installed: the dialog shows the release notes
@@ -258,6 +259,23 @@ Gatekeeper on the downloaded update.
 - [ ] A DMG whose signature doesn't match the appcast's `edSignature` is
       refused
 - [ ] Localized menu item in ko / ja / zh-Hans
+
+Automatic checks (#77), all UNVERIFIED on a signed build:
+
+- [ ] Settings shows an **Updates** section with Automatically Check for
+      Updates; the App Store / plain Xcode build has no such section and
+      no empty space where it would be
+- [ ] Turning it on writes `SUEnableAutomaticChecks` to Tilde's defaults
+      and survives a relaunch; updating to a newer version keeps the choice
+- [ ] On, with an update in the feed (lower the interval with
+      `defaults write co.euca.Tilde SUScheduledCheckInterval 3600`): the update dialog appears without the menu
+      item, now with Remind Me Later, and nothing installs until Install
+      Update is clicked
+- [ ] On, with no update or with the network off: no dialog and no error
+- [ ] On, while typing in a document: the dialog doesn't take the keyboard
+      focus mid-sentence
+- [ ] Turning it off: no more requests after the next launch
+- [ ] Localized section in ko / ja / zh-Hans
 
 ## Icon
 
