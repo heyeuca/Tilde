@@ -222,6 +222,13 @@ Three kinds of code say otherwise, each for a reason the compiler can check
   yet), postpones the check. Like Revert To, the revert clears undo; the
   view stays near where it was, and keeping it exactly (and the caret) is
   left for a follow-up.
+- A write right after Tilde's own save reaches the window too (#82,
+  `NSDocument+ExternalWrites.swift`). The system sends no
+  `presentedItemDidChange()` for a plain write in the first 0.5–0.7 s
+  (measured) after a document saves, and none later. So
+  `save(to:ofType:for:completionHandler:)` is exchanged at launch as well,
+  and each completed save or autosave schedules the same check 1.5 s later,
+  on a timer of its own so an earlier notification can't bring it forward.
 - What a reload changed is marked, then fades (#32, `ChangedLines.swift`,
   `ChangeHighlight.swift`). The editor compares the outgoing storage's
   text with the new one when `attach` swaps documents (so Revert To is

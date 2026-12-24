@@ -253,10 +253,30 @@ if launch "$WORK/plan.md"; then
     wait_editor_text "Xfive"
     tell_app 'keystroke "s" using command down'
     wait_file_text "$WORK/plan.md" "Xfive"; result $? "saving after a coordinated write has no conflict"
-    # A reload from our own save would land within ~1 s; give it time to.
-    sleep 1.5
+    # A reload from our own save would come with the check made ~2 s after
+    # it (#82); give it time to.
+    sleep 2.5
     tell_app 'keystroke "z" using command down'
     wait_editor_text "five"; result $? "Tilde's own save keeps the undo history"
+    # The system announces no write this soon after Tilde's own save (#82).
+    # The poll is tight, and ⌘S runs in the background, to stay inside that
+    # time.
+    for delay in 0 0.4; do
+        type_text "S"; sleep 0.3
+        saved="$(editor_text)"
+        tell_app 'keystroke "s" using command down' &
+        for _ in {1..250}; do
+            [[ "$(cat "$WORK/plan.md")" == "$saved" ]] && break
+            sleep 0.01
+        done
+        sleep "$delay"
+        printf 'after save %s\n' "$delay" > "$WORK/plan.md"
+        wait_editor_text "after save $delay"; result $? "a write ${delay} s after Tilde's own save shows up"
+        wait $!
+    done
+    printf 'five\n' > "$WORK/plan.md"
+    wait_editor_text "five"
+    tell_app 'key code 126 using command down'   # ⌘↑: caret to the start
     type_text "Y"
     wait_editor_text "Yfive"
     printf 'external\n' > "$WORK/plan.md"
