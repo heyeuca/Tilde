@@ -130,6 +130,9 @@ sandboxed Debug build; re-check on a release build.
 - [ ] Clean window, `NSFileCoordinator` write: shows, and the next ⌘S
       saves without a conflict sheet (regression-tested by
       `Tests/ui_smoke.sh`)
+- [ ] A write 0 s and 0.4 s after Tilde's own ⌘S: shows within ~2 s
+      (regression-tested by `Tests/ui_smoke.sh`); the same after an
+      autosave (check by script)
 - [ ] Reader on: re-renders with the new content
 - [ ] A burst (a write every 0.1 s for 2 s): the window updates during the
       burst, about once a second, and ends on the last write
