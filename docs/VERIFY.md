@@ -125,6 +125,8 @@ sandboxed Debug build; re-check on a release build.
       (regression-tested by `Tests/ui_smoke.sh`)
 - [ ] Clean window, temp file + `mv` over the original, twice in a row:
       both show (regression-tested by `Tests/ui_smoke.sh`)
+- [ ] Clean window, a write that keeps the modification date: shows
+      (regression-tested by `Tests/ui_smoke.sh`)
 - [ ] Clean window, `NSFileCoordinator` write: shows, and the next ⌘S
       saves without a conflict sheet (regression-tested by
       `Tests/ui_smoke.sh`)

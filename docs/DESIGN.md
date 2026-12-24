@@ -212,9 +212,11 @@ Three kinds of code say otherwise, each for a reason the compiler can check
   `presentedItemDidChange()` for redirects and temp-file renames as well,
   but reverts only after a coordinated write. The exchanged hook above
   schedules a check for both: after 0.3 s without another notification (at
-  most 1 s into a burst), a clean document whose file has a different
-  modification date (newer or older) and different bytes is reverted with
-  `revert(toContentsOf:ofType:)`.
+  most 1 s into a burst), a clean document whose file has different
+  bytes is reverted with `revert(toContentsOf:ofType:)`. The bytes are
+  compared even when the modification date is the same, since a writer can
+  keep it; a lossy document can't be encoded to compare, so there the date
+  decides.
   Nothing new watches files. Same bytes only adopt the new date; marked
   text, or an edit whose undo group is still open (not counted as an edit
   yet), postpones the check. Like Revert To, the revert clears undo; the

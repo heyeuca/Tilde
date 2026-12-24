@@ -244,6 +244,9 @@ if launch "$WORK/plan.md"; then
     wait_editor_text "three"; result $? "a temp file renamed over it shows up"
     printf 'four\n' > "$WORK/plan.tmp"; mv "$WORK/plan.tmp" "$WORK/plan.md"
     wait_editor_text "four"; result $? "a second rename in a row shows up too"
+    touch -r "$WORK/plan.md" "$WORK/date"
+    printf 'same date\n' > "$WORK/plan.md"; touch -r "$WORK/date" "$WORK/plan.md"
+    wait_editor_text "same date"; result $? "a write that keeps the modification date shows up"
     "$WORK/cowrite" "$WORK/plan.md" $'five\n'
     wait_editor_text "five"; result $? "a coordinated write shows up in a clean window"
     type_text "X"

@@ -53,18 +53,23 @@ extension NSDocument {
         guard let diskDate = (try? url.resourceValues(forKeys: [.contentModificationDateKey]))?
             .contentModificationDate
         else { return }
-        // Tilde's own saves leave the dates equal.
-        guard diskDate != fileModificationDate else { return }
+        let dateChanged = diskDate != fileModificationDate
+        let disk = try? Data(contentsOf: url)
+        let current = try? fileWrapper(ofType: type).regularFileContents
 
-        // Same bytes with a new date (`touch`, a checkout that changes
-        // nothing): keep the buffer and its undo history, and adopt the
-        // date so the next autosave doesn't report a conflict.
-        if let disk = try? Data(contentsOf: url),
-           let current = try? fileWrapper(ofType: type).regularFileContents,
-           disk == current {
-            fileModificationDate = diskDate
+        // Same bytes: Tilde's own save, or a new date only (`touch`, a
+        // checkout that changes nothing). Keep the buffer and its undo
+        // history, and adopt the date so the next autosave doesn't report
+        // a conflict.
+        if let disk, disk == current {
+            if dateChanged { fileModificationDate = diskDate }
             return
         }
+
+        // A writer can change the bytes and keep the date, so an equal date
+        // alone doesn't mean nothing changed. It decides only when there is
+        // nothing to compare (a lossily decoded document can't be encoded).
+        guard dateChanged || (disk != nil && current != nil) else { return }
 
         // A failure (the file vanished mid-write, or isn't text any more)
         // leaves the window as it was; the next write tries again.
